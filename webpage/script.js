@@ -318,6 +318,7 @@ function renderFeelings() {
 }
 
 feelingSaveBtn.addEventListener("click", () => {
+  if (needLogin()) return;
   if (!selectedMood) {
     showToast("เลือกอารมณ์ของคุณก่อนนะ");
     return;
@@ -442,6 +443,7 @@ function render() {
 
 form.addEventListener("submit", (event) => {
   event.preventDefault();
+  if (needLogin()) return;
   const text = input.value.trim();
   if (text === "") return;
   messages.push({ name: myName, mine: true, time: timeNow(), hugs: 0, text });
@@ -450,3 +452,724 @@ form.addEventListener("submit", (event) => {
 });
 
 render();
+
+let audioCtx = null;
+let noiseBuffer = null;
+let natureGainNode = null;
+let musicGainNode = null;
+let musicBus = null;
+let natureVol = 0.7;
+let musicVol = 0.7;
+
+function ensureAudio() {
+  if (!audioCtx) {
+    audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    const len = audioCtx.sampleRate * 2;
+    noiseBuffer = audioCtx.createBuffer(1, len, audioCtx.sampleRate);
+    const data = noiseBuffer.getChannelData(0);
+    for (let i = 0; i < len; i++) data[i] = Math.random() * 2 - 1;
+    natureGainNode = audioCtx.createGain();
+    natureGainNode.gain.value = natureVol;
+    natureGainNode.connect(audioCtx.destination);
+    musicGainNode = audioCtx.createGain();
+    musicGainNode.gain.value = musicVol;
+    musicGainNode.connect(audioCtx.destination);
+    musicBus = audioCtx.createGain();
+    const delay = audioCtx.createDelay(2);
+    delay.delayTime.value = 0.42;
+    const feedback = audioCtx.createGain();
+    feedback.gain.value = 0.32;
+    const wet = audioCtx.createGain();
+    wet.gain.value = 0.3;
+    musicBus.connect(musicGainNode);
+    musicBus.connect(delay);
+    delay.connect(feedback);
+    feedback.connect(delay);
+    delay.connect(wet);
+    wet.connect(musicGainNode);
+  }
+  if (audioCtx.state === "suspended") audioCtx.resume();
+  return audioCtx;
+}
+
+function makeNoiseSource(ctx) {
+  const src = ctx.createBufferSource();
+  src.buffer = noiseBuffer;
+  src.loop = true;
+  return src;
+}
+
+const soundMakers = {
+  rain(ctx, out) {
+    const src = makeNoiseSource(ctx);
+    const hp = ctx.createBiquadFilter();
+    hp.type = "highpass";
+    hp.frequency.value = 600;
+    const lp = ctx.createBiquadFilter();
+    lp.type = "lowpass";
+    lp.frequency.value = 1100;
+    const g = ctx.createGain();
+    g.gain.value = 0.55;
+    src.connect(hp);
+    hp.connect(lp);
+    lp.connect(g);
+    g.connect(out);
+    src.start();
+    return () => {
+      src.stop();
+      g.disconnect();
+    };
+  },
+  waves(ctx, out) {
+    const src = makeNoiseSource(ctx);
+    const lp = ctx.createBiquadFilter();
+    lp.type = "lowpass";
+    lp.frequency.value = 480;
+    const g = ctx.createGain();
+    g.gain.value = 0.4;
+    const lfo = ctx.createOscillator();
+    lfo.frequency.value = 0.09;
+    const lfoGain = ctx.createGain();
+    lfoGain.gain.value = 0.32;
+    lfo.connect(lfoGain);
+    lfoGain.connect(g.gain);
+    src.connect(lp);
+    lp.connect(g);
+    g.connect(out);
+    src.start();
+    lfo.start();
+    return () => {
+      src.stop();
+      lfo.stop();
+      g.disconnect();
+    };
+  },
+  wind(ctx, out) {
+    const src = makeNoiseSource(ctx);
+    const bp = ctx.createBiquadFilter();
+    bp.type = "bandpass";
+    bp.frequency.value = 380;
+    bp.Q.value = 0.9;
+    const g = ctx.createGain();
+    g.gain.value = 0.55;
+    const lfoF = ctx.createOscillator();
+    lfoF.frequency.value = 0.07;
+    const lfoFGain = ctx.createGain();
+    lfoFGain.gain.value = 220;
+    lfoF.connect(lfoFGain);
+    lfoFGain.connect(bp.frequency);
+    const lfoG = ctx.createOscillator();
+    lfoG.frequency.value = 0.05;
+    const lfoGGain = ctx.createGain();
+    lfoGGain.gain.value = 0.25;
+    lfoG.connect(lfoGGain);
+    lfoGGain.connect(g.gain);
+    src.connect(bp);
+    bp.connect(g);
+    g.connect(out);
+    src.start();
+    lfoF.start();
+    lfoG.start();
+    return () => {
+      src.stop();
+      lfoF.stop();
+      lfoG.stop();
+      g.disconnect();
+    };
+  },
+  birds(ctx, out) {
+    let timer = null;
+    function chirp() {
+      const pips = 2 + Math.floor(Math.random() * 3);
+      const base = 2100 + Math.random() * 1000;
+      let target = out;
+      if (ctx.createStereoPanner) {
+        const pan = ctx.createStereoPanner();
+        pan.pan.value = Math.random() * 1.6 - 0.8;
+        pan.connect(out);
+        target = pan;
+      }
+      for (let i = 0; i < pips; i++) {
+        const t = ctx.currentTime + i * (0.13 + Math.random() * 0.08);
+        const o = ctx.createOscillator();
+        o.type = "sine";
+        const g = ctx.createGain();
+        const f = base * (0.9 + Math.random() * 0.25);
+        o.frequency.setValueAtTime(f, t);
+        o.frequency.exponentialRampToValueAtTime(f * 1.6, t + 0.05);
+        g.gain.setValueAtTime(0.0001, t);
+        g.gain.exponentialRampToValueAtTime(0.16, t + 0.012);
+        g.gain.exponentialRampToValueAtTime(0.0001, t + 0.1);
+        o.connect(g);
+        g.connect(target);
+        o.start(t);
+        o.stop(t + 0.12);
+      }
+      timer = setTimeout(chirp, 1200 + Math.random() * 3800);
+    }
+    timer = setTimeout(chirp, 300);
+    return () => clearTimeout(timer);
+  },
+  fire(ctx, out) {
+    const bed = makeNoiseSource(ctx);
+    const lp = ctx.createBiquadFilter();
+    lp.type = "lowpass";
+    lp.frequency.value = 320;
+    const bedGain = ctx.createGain();
+    bedGain.gain.value = 0.35;
+    bed.connect(lp);
+    lp.connect(bedGain);
+    bedGain.connect(out);
+    bed.start();
+    let timer = null;
+    function crackle() {
+      if (Math.random() < 0.75) {
+        const s = ctx.createBufferSource();
+        s.buffer = noiseBuffer;
+        s.playbackRate.value = 0.6 + Math.random() * 0.9;
+        const hp = ctx.createBiquadFilter();
+        hp.type = "highpass";
+        hp.frequency.value = 1500;
+        const g = ctx.createGain();
+        const t = ctx.currentTime;
+        g.gain.setValueAtTime(0.1 + Math.random() * 0.18, t);
+        g.gain.exponentialRampToValueAtTime(0.0001, t + 0.03 + Math.random() * 0.06);
+        s.connect(hp);
+        hp.connect(g);
+        g.connect(out);
+        s.start(t, Math.random() * (noiseBuffer.duration - 0.2), 0.1);
+      }
+      timer = setTimeout(crackle, 50 + Math.random() * 220);
+    }
+    timer = setTimeout(crackle, 100);
+    return () => {
+      clearTimeout(timer);
+      bed.stop();
+      bedGain.disconnect();
+    };
+  },
+};
+
+const soundGrid = document.getElementById("sound-grid");
+const activeSounds = {};
+
+soundGrid.addEventListener("click", (event) => {
+  const btn = event.target.closest(".sound-btn");
+  if (!btn) return;
+  if (needLogin()) return;
+  const key = btn.dataset.sound;
+  if (activeSounds[key]) {
+    activeSounds[key]();
+    delete activeSounds[key];
+    btn.classList.remove("selected");
+    return;
+  }
+  const ctx = ensureAudio();
+  activeSounds[key] = soundMakers[key](ctx, natureGainNode);
+  btn.classList.add("selected");
+});
+
+const natureVolumeInput = document.getElementById("nature-volume");
+
+natureVolumeInput.addEventListener("input", () => {
+  natureVol = natureVolumeInput.value / 100;
+  if (natureGainNode) natureGainNode.gain.value = natureVol;
+});
+
+const musicScale = [261.63, 293.66, 329.63, 392, 440, 523.25, 587.33, 659.25, 783.99, 880];
+const musicChords = [
+  [130.81, 164.81, 196],
+  [110, 130.81, 164.81],
+  [174.61, 220, 261.63],
+  [98, 146.83, 196],
+];
+const musicBtn = document.getElementById("music-btn");
+const musicStatus = document.getElementById("music-status");
+const musicVolumeInput = document.getElementById("music-volume");
+let musicOn = false;
+let musicTimer = null;
+let melodyIndex = 4;
+let musicStep = 0;
+
+function playMelodyNote(freq, when) {
+  const o = audioCtx.createOscillator();
+  o.type = "sine";
+  o.frequency.value = freq;
+  const g = audioCtx.createGain();
+  g.gain.setValueAtTime(0.0001, when);
+  g.gain.exponentialRampToValueAtTime(0.12, when + 0.02);
+  g.gain.exponentialRampToValueAtTime(0.0001, when + 1.6 + Math.random());
+  o.connect(g);
+  g.connect(musicBus);
+  const overtone = audioCtx.createOscillator();
+  overtone.type = "sine";
+  overtone.frequency.value = freq * 4;
+  const og = audioCtx.createGain();
+  og.gain.setValueAtTime(0.0001, when);
+  og.gain.exponentialRampToValueAtTime(0.028, when + 0.01);
+  og.gain.exponentialRampToValueAtTime(0.0001, when + 0.4);
+  overtone.connect(og);
+  og.connect(musicBus);
+  o.start(when);
+  o.stop(when + 2.8);
+  overtone.start(when);
+  overtone.stop(when + 0.5);
+}
+
+function playPad(when) {
+  const chord = musicChords[Math.floor(Math.random() * musicChords.length)];
+  for (const freq of chord) {
+    const o = audioCtx.createOscillator();
+    o.type = "sine";
+    o.frequency.value = freq;
+    const g = audioCtx.createGain();
+    g.gain.setValueAtTime(0.0001, when);
+    g.gain.linearRampToValueAtTime(0.045, when + 1.4);
+    g.gain.setValueAtTime(0.045, when + 3.2);
+    g.gain.linearRampToValueAtTime(0.0001, when + 6);
+    o.connect(g);
+    g.connect(musicBus);
+    o.start(when);
+    o.stop(when + 6.2);
+  }
+}
+
+function musicTick() {
+  const when = audioCtx.currentTime + 0.1;
+  if (Math.random() < 0.85) {
+    melodyIndex += Math.floor(Math.random() * 5) - 2;
+    if (melodyIndex < 0) melodyIndex = 0;
+    if (melodyIndex > musicScale.length - 1) melodyIndex = musicScale.length - 1;
+    playMelodyNote(musicScale[melodyIndex], when);
+  }
+  musicStep += 1;
+  if (musicStep % 6 === 0) playPad(when);
+  musicTimer = setTimeout(musicTick, 550 + Math.random() * 750);
+}
+
+musicBtn.addEventListener("click", () => {
+  if (needLogin()) return;
+  if (musicOn) {
+    clearTimeout(musicTimer);
+    musicOn = false;
+    musicBtn.textContent = "เปิดเพลงบรรเลง";
+    musicStatus.hidden = true;
+    return;
+  }
+  ensureAudio();
+  musicOn = true;
+  musicStep = 0;
+  musicBtn.textContent = "หยุดเพลง";
+  musicStatus.hidden = false;
+  musicTick();
+});
+
+musicVolumeInput.addEventListener("input", () => {
+  musicVol = musicVolumeInput.value / 100;
+  if (musicGainNode) musicGainNode.gain.value = musicVol;
+});
+
+const relaxBreathBtn = document.getElementById("relax-breath-btn");
+const relaxBreathCircle = document.getElementById("relax-breath-circle");
+const relaxBreathText = document.getElementById("relax-breath-text");
+let relaxBreathing = false;
+let relaxBreathTimers = [];
+
+function relaxBreathStop() {
+  relaxBreathing = false;
+  relaxBreathTimers.forEach(clearTimeout);
+  relaxBreathTimers = [];
+  relaxBreathCircle.style.transition = "transform 1.2s ease, box-shadow 1.2s ease";
+  relaxBreathCircle.classList.remove("grow");
+  relaxBreathText.textContent = "พร้อมเมื่อไหร่ก็เริ่มได้";
+  relaxBreathBtn.textContent = "เริ่มฝึกหายใจ";
+}
+
+function relaxBreathCycle() {
+  relaxBreathCircle.style.transition = "transform 4s cubic-bezier(0.4, 0, 0.2, 1), box-shadow 4s ease";
+  relaxBreathCircle.classList.add("grow");
+  relaxBreathText.textContent = "สูดเข้า... (4)";
+  relaxBreathTimers.push(setTimeout(() => {
+    relaxBreathText.textContent = "กลั้นไว้... (7)";
+  }, 4000));
+  relaxBreathTimers.push(setTimeout(() => {
+    relaxBreathCircle.style.transition = "transform 8s cubic-bezier(0.4, 0, 0.2, 1), box-shadow 8s ease";
+    relaxBreathCircle.classList.remove("grow");
+    relaxBreathText.textContent = "พ่นออกช้า ๆ... (8)";
+  }, 11000));
+  relaxBreathTimers.push(setTimeout(() => {
+    if (relaxBreathing) relaxBreathCycle();
+  }, 19000));
+}
+
+relaxBreathBtn.addEventListener("click", () => {
+  if (needLogin()) return;
+  if (relaxBreathing) {
+    relaxBreathStop();
+    return;
+  }
+  relaxBreathing = true;
+  relaxBreathBtn.textContent = "หยุดพัก";
+  relaxBreathCycle();
+});
+
+const calmMessages = [
+  "วางไหล่ลง แล้วค่อย ๆ หายใจออกยาว ๆ หนึ่งครั้ง",
+  "ตอนนี้ไม่ต้องแก้อะไรทั้งนั้น แค่ได้พักตรงนี้ก็ถือว่าทำดีแล้ว",
+  "ปล่อยให้ลมหายใจเข้า-ออกเอง คุณแค่นั่งตามมันไปช้า ๆ",
+  "ไม่ต้องแข็งแรงตลอดเวลา นิ่ง ๆ ตรงนี้สักครู่ก็ดีแล้ว",
+  "โลกหมุนช้ากว่าที่ใจคุณคิด วันนี้ไม่ต้องรีบไปไหน",
+  "ปิดตาสัก 10 วินาที ให้สายตาได้พักบ้างก็ดี",
+  "เสียงที่ดังอยู่ในหัว ค่อย ๆ เบาลงได้ทีละนิด",
+  "บางเรื่องไม่ต้องแก้วันนี้ พรุ่งนี้ค่อยว่ากันก็ยังทัน",
+  "จิบน้ำหนึ่งอึก รับรู้ความเย็นของมันเหมือนให้ร่างกายได้พัก",
+  "ที่ตรงนี้ไม่มีใครตัดสินคุณ แค่มีที่ให้คุณพัก",
+  "หนึ่งนาทีต่อจากนี้เป็นของคุณเท่านั้น ใช้มันช้า ๆ ได้เลย",
+  "เหนื่อยเท่าไหร่ก็หยุดพักได้ ไม่มีใครเร่งคุณตรงนี้",
+];
+
+const calmText = document.getElementById("calm-text");
+const calmRandom = document.getElementById("calm-random");
+let calmIndex = 0;
+
+calmRandom.addEventListener("click", () => {
+  if (needLogin()) return;
+  let next = calmIndex;
+  while (next === calmIndex) {
+    next = Math.floor(Math.random() * calmMessages.length);
+  }
+  calmIndex = next;
+  calmText.textContent = calmMessages[next];
+  calmText.classList.remove("quote-anim");
+  void calmText.offsetWidth;
+  calmText.classList.add("quote-anim");
+});
+
+const smallActivities = [
+  "ยืดแขนขึ้นสูง สูดหายใจลึก ๆ 3 ครั้ง",
+  "ลุกไปจิบน้ำสักหนึ่งอึก ช้า ๆ",
+  "ปิดตา 30 วินาที ให้สายตาได้พักจริง ๆ",
+  "เดินย่อเท้าช้า ๆ รอบห้องหนึ่งรอบ",
+  "มองไปที่สิ่งที่ไกลที่สุดเท่าที่เห็น นิ่ง ๆ 20 วินาที",
+  "บิดตัวไปทางซ้ายช้า ๆ แล้วเปลี่ยนไปทางขวา",
+  "นวดขมับเบา ๆ พร้อมพ่นหายใจออกยาว",
+  "เขียนสิ่งที่อยากขอบคุณวันนี้สัก 1 อย่าง",
+  "นับถอยหลังจาก 10 ถึง 1 ช้า ๆ พร้อมหายใจออก",
+  "กอดตัวเองแล้วหมุนไหล่เป็นวงกลมเบา ๆ",
+  "เปิดเพลงบรรเลงในมุมพักใจ แล้วนั่งหายใจตาม",
+  "จัดสิ่งของรอบตัวให้เรียบร้อยสัก 1 ชิ้น",
+];
+
+const activityText = document.getElementById("activity-text");
+const activityRandom = document.getElementById("activity-random");
+let activityIndex = -1;
+
+activityRandom.addEventListener("click", () => {
+  if (needLogin()) return;
+  let next = activityIndex;
+  while (next === activityIndex) {
+    next = Math.floor(Math.random() * smallActivities.length);
+  }
+  activityIndex = next;
+  activityText.textContent = smallActivities[next];
+  activityText.classList.remove("quote-anim");
+  void activityText.offsetWidth;
+  activityText.classList.add("quote-anim");
+});
+
+const communityList = document.getElementById("community-list");
+const communityEmpty = document.getElementById("community-empty");
+const communityForm = document.getElementById("community-form");
+const communityInput = document.getElementById("community-input");
+const reportedIds = new Set();
+
+function timeThai(iso) {
+  return new Date(iso).toLocaleString("th-TH", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+}
+
+function communityItem(msg) {
+  const li = document.createElement("li");
+  li.className = "community-item";
+  li.dataset.id = msg.id;
+
+  const top = document.createElement("div");
+  top.className = "feeling-top";
+  const nameEl = document.createElement("span");
+  nameEl.className = "mood-tag";
+  nameEl.textContent = msg.name;
+  const timeEl = document.createElement("span");
+  timeEl.className = "feeling-time";
+  timeEl.textContent = timeThai(msg.time);
+  top.append(nameEl, timeEl);
+  li.append(top);
+
+  if (msg.hidden) {
+    const hiddenEl = document.createElement("p");
+    hiddenEl.className = "community-hidden";
+    hiddenEl.textContent = "ข้อความนี้ถูกซ่อนชั่วคราว เพราะมีหลายคนรายงานว่าไม่เหมาะสม";
+    li.append(hiddenEl);
+    return li;
+  }
+
+  const textEl = document.createElement("p");
+  textEl.className = "community-text";
+  textEl.textContent = msg.text;
+  li.append(textEl);
+
+  const actions = document.createElement("div");
+  actions.className = "saved-item-actions";
+
+  const heartBtn = document.createElement("button");
+  heartBtn.className = "mini-btn heart-btn";
+  heartBtn.type = "button";
+  heartBtn.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"/></svg>';
+  const heartCount = document.createElement("span");
+  heartCount.textContent = msg.hearts;
+  heartBtn.append(heartCount);
+  heartBtn.addEventListener("click", async () => {
+    if (needLogin()) return;
+    try {
+      const res = await fetch("/api/messages/" + msg.id + "/heart", { method: "POST" });
+      if (!res.ok) return;
+      const data = await res.json();
+      heartCount.textContent = data.hearts;
+    } catch (error) {}
+  });
+
+  const reportBtn = document.createElement("button");
+  reportBtn.className = "mini-btn";
+  reportBtn.type = "button";
+  reportBtn.textContent = "รายงาน";
+  reportBtn.addEventListener("click", async () => {
+    if (needLogin()) return;
+    if (reportedIds.has(msg.id)) {
+      showToast("คุณรายงานข้อความนี้ไปแล้ว");
+      return;
+    }
+    if (!confirm("รายงานข้อความนี้เพราะไม่เหมาะสม ใช่ไหม")) return;
+    try {
+      const res = await fetch("/api/messages/" + msg.id + "/report", { method: "POST" });
+      if (!res.ok) return;
+      reportedIds.add(msg.id);
+      const data = await res.json();
+      showToast("รายงานแล้ว ขอบคุณที่ช่วยดูแลชุมชนของเรา");
+      if (data.hidden) loadCommunity();
+    } catch (error) {}
+  });
+
+  actions.append(heartBtn, reportBtn);
+  li.append(actions);
+  return li;
+}
+
+function renderCommunity(messages) {
+  communityList.innerHTML = "";
+  communityEmpty.style.display = messages.length === 0 ? "block" : "none";
+  communityEmpty.textContent = "ยังไม่มีข้อความ เป็นคนแรกที่ให้กำลังใจเพื่อน ๆ ได้เลย";
+  for (const msg of messages) {
+    communityList.append(communityItem(msg));
+  }
+}
+
+async function loadCommunity() {
+  try {
+    const res = await fetch("/api/messages");
+    if (!res.ok) throw new Error();
+    renderCommunity(await res.json());
+  } catch (error) {
+    communityEmpty.textContent = "โหลดข้อความไม่ได้ ลองรีเฟรชหน้าใหม่อีกครั้ง";
+  }
+}
+
+communityForm.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  if (needLogin()) return;
+  const text = communityInput.value.trim();
+  if (text === "") return;
+  try {
+    const res = await fetch("/api/messages", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ text }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      showToast(data.error || "ส่งไม่สำเร็จ ลองอีกครั้งนะ");
+      return;
+    }
+    communityInput.value = "";
+    communityEmpty.style.display = "none";
+    communityList.prepend(communityItem(data));
+    showToast("ส่งข้อความแล้ว ขอบคุณที่ให้กำลังใจเพื่อน ๆ");
+  } catch (error) {
+    showToast("เชื่อมต่อไม่ได้ ลองอีกครั้งนะ");
+  }
+});
+
+loadCommunity();
+
+const navLogin = document.getElementById("nav-login");
+const navUser = document.getElementById("nav-user");
+const navUserName = document.getElementById("nav-user-name");
+const authSection = document.getElementById("auth");
+const profileSection = document.getElementById("profile");
+const tabLogin = document.getElementById("tab-login");
+const tabRegister = document.getElementById("tab-register");
+const loginForm = document.getElementById("login-form");
+const registerForm = document.getElementById("register-form");
+const googleBtn = document.getElementById("google-btn");
+const profileEmail = document.getElementById("profile-email");
+const profileName = document.getElementById("profile-name");
+const profileMotto = document.getElementById("profile-motto");
+const profileSave = document.getElementById("profile-save");
+const logoutBtn = document.getElementById("logout-btn");
+
+let me = null;
+
+function setAuthUI(user) {
+  me = user;
+  document.body.classList.toggle("logged-out", !user);
+  if (user) {
+    authSection.hidden = true;
+    profileSection.hidden = false;
+    navLogin.hidden = true;
+    navUser.hidden = false;
+    navUserName.textContent = user.name;
+    profileEmail.textContent = "บัญชีของ: " + user.email;
+    profileName.value = user.name;
+    profileMotto.value = user.motto || "";
+  } else {
+    authSection.hidden = false;
+    profileSection.hidden = true;
+    navLogin.hidden = false;
+    navUser.hidden = true;
+  }
+}
+
+function needLogin() {
+  if (me) return false;
+  showToast("ต้องเข้าสู่ระบบก่อนจึงจะใช้ส่วนนี้ได้นะ");
+  location.hash = "#auth";
+  return true;
+}
+
+async function checkAuth() {
+  try {
+    const res = await fetch("/api/me");
+    if (!res.ok) throw new Error();
+    setAuthUI(await res.json());
+  } catch (error) {
+    setAuthUI(null);
+  }
+}
+
+tabLogin.addEventListener("click", () => {
+  tabLogin.classList.add("selected");
+  tabRegister.classList.remove("selected");
+  loginForm.hidden = false;
+  registerForm.hidden = true;
+});
+
+tabRegister.addEventListener("click", () => {
+  tabRegister.classList.add("selected");
+  tabLogin.classList.remove("selected");
+  registerForm.hidden = false;
+  loginForm.hidden = true;
+});
+
+loginForm.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const email = document.getElementById("login-email").value.trim();
+  const password = document.getElementById("login-password").value;
+  try {
+    const res = await fetch("/api/auth/login", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ email, password }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      showToast(data.error || "เข้าสู่ระบบไม่สำเร็จ ลองอีกครั้งนะ");
+      return;
+    }
+    setAuthUI(data);
+    showToast("เข้าสู่ระบบแล้ว ยินดีต้อนรับกลับมานะ");
+    location.hash = "#home";
+  } catch (error) {
+    showToast("เชื่อมต่อไม่ได้ ลองอีกครั้งนะ");
+  }
+});
+
+registerForm.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const email = document.getElementById("register-email").value.trim();
+  const name = document.getElementById("register-name").value.trim();
+  const password = document.getElementById("register-password").value;
+  try {
+    const res = await fetch("/api/auth/register", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ email, name, password }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      showToast(data.error || "สมัครสมาชิกไม่สำเร็จ ลองอีกครั้งนะ");
+      return;
+    }
+    setAuthUI(data);
+    showToast("สมัครสมาชิกและเข้าสู่ระบบแล้ว");
+    location.hash = "#home";
+  } catch (error) {
+    showToast("เชื่อมต่อไม่ได้ ลองอีกครั้งนะ");
+  }
+});
+
+googleBtn.addEventListener("click", () => {
+  window.location.href = "/api/auth/google";
+});
+
+profileSave.addEventListener("click", async () => {
+  const name = profileName.value.trim();
+  const motto = profileMotto.value.trim();
+  if (name === "") {
+    showToast("กรุณาใส่ชื่อที่ใช้แสดงก่อนนะ");
+    return;
+  }
+  try {
+    const res = await fetch("/api/me", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ name, motto }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      showToast(data.error || "บันทึกไม่สำเร็จ ลองอีกครั้งนะ");
+      return;
+    }
+    setAuthUI(data);
+    showToast("บันทึกโปรไฟล์แล้ว");
+  } catch (error) {
+    showToast("เชื่อมต่อไม่ได้ ลองอีกครั้งนะ");
+  }
+});
+
+logoutBtn.addEventListener("click", async () => {
+  try {
+    await fetch("/api/auth/logout", { method: "POST" });
+  } catch (error) {}
+  setAuthUI(null);
+  showToast("ออกจากระบบแล้ว พักใจตรงนี้ได้เสมอนะ");
+  window.scrollTo(0, 0);
+});
+
+const googleState = new URLSearchParams(location.search).get("google");
+if (googleState) {
+  if (googleState === "notset") {
+    showToast("Google Login ยังไม่ได้ตั้งค่า ต้องให้ครูตั้งค่า Client ID ก่อน");
+  } else {
+    showToast("เข้าสู่ระบบด้วย Google ไม่สำเร็จ ลองอีกครั้งนะ");
+  }
+  history.replaceState(null, "", "/");
+}
+
+checkAuth();
