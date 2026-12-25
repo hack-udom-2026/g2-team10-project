@@ -7,7 +7,9 @@
   <title>HopeHub – Your Safe Space</title>
   <link rel="stylesheet" href="style.css">
 </head>
-<body class="logged-out">
+<body>
+  <div class="scroll-progress" aria-hidden="true"></div>
+
   <div class="aurora" aria-hidden="true">
     <span class="glow glow-a"></span>
     <span class="glow glow-b"></span>
@@ -34,56 +36,14 @@
       <li><a href="#vent">ระบายใจ</a></li>
       <li><a href="#relax">มุมพักใจ</a></li>
       <li><a href="#community">ชุมชน</a></li>
-      <li><a href="#auth" id="nav-login" hidden>เข้าสู่ระบบ</a></li>
-      <li id="nav-user" hidden><a href="#profile"><span id="nav-user-name">คุณ</span></a></li>
     </ul>
   </nav>
-
-  <section id="auth" class="section" hidden>
-    <h2 class="section-title reveal">เข้าสู่ระบบ</h2>
-    <p class="section-sub reveal">ยินดีต้อนรับสู่ HopeHub · เข้าสู่ระบบหรือสมัครสมาชิกก่อนเริ่มใช้งาน ถ้ายังไม่พร้อม เลื่อนลงไปพักใจได้เลย</p>
-    <div class="auth-card glass reveal">
-      <div class="auth-tabs">
-        <button class="auth-tab selected" id="tab-login" type="button">เข้าสู่ระบบ</button>
-        <button class="auth-tab" id="tab-register" type="button">สมัครสมาชิก</button>
-      </div>
-
-      <form class="auth-form" id="login-form">
-        <label class="field">
-          <span>อีเมล</span>
-          <input type="email" id="login-email" placeholder="you@example.com" required>
-        </label>
-        <label class="field">
-          <span>รหัสผ่าน</span>
-          <input type="password" id="login-password" placeholder="รหัสผ่านของคุณ" required>
-        </label>
-        <button class="btn btn-primary" type="submit">เข้าสู่ระบบ</button>
-        <button class="btn btn-ghost" id="google-btn" type="button">เข้าสู่ระบบด้วย Google</button>
-      </form>
-
-      <form class="auth-form" id="register-form" hidden>
-        <label class="field">
-          <span>อีเมล</span>
-          <input type="email" id="register-email" placeholder="you@example.com" required>
-        </label>
-        <label class="field">
-          <span>ชื่อที่ใช้แสดง (ไม่บังคับ)</span>
-          <input type="text" id="register-name" maxlength="50" placeholder="เช่น เมฆก้อนเล็ก">
-        </label>
-        <label class="field">
-          <span>รหัสผ่าน (อย่างน้อย 6 ตัวอักษร)</span>
-          <input type="password" id="register-password" minlength="6" placeholder="ตั้งรหัสผ่านที่จำได้" required>
-        </label>
-        <button class="btn btn-primary" type="submit">สมัครสมาชิก</button>
-      </form>
-    </div>
-  </section>
 
   <header id="home" class="hero">
     <p class="eyebrow reveal">HOPEHUB · YOUR SAFE SPACE</p>
     <h1 class="hero-title reveal">ยินดีต้อนรับสู่<br><span class="silver">พื้นที่พักใจของคุณ</span></h1>
     <p class="hero-lead reveal"><span id="greeting">สวัสดี</span> เหนื่อยแค่ไหน ก็พักใจตรงนี้ได้เสมอ ไม่ต้องรีบ ไม่ต้องเก่งทุกวัน</p>
-    <figure class="daily-card glass reveal">
+    <figure class="daily-card glass reveal reveal-scale">
       <figcaption class="daily-label">คำให้กำลังใจประจำวัน</figcaption>
       <blockquote class="quote-text" id="daily-text">คุณไม่จำเป็นต้องสู้ทุกวัน แค่ยังไม่ยอมแพ้ ก็เก่งมากแล้ว</blockquote>
       <p class="quote-author" id="daily-author">— จาก HopeHub</p>
@@ -108,7 +68,7 @@
           <button class="btn btn-ghost" id="motivate-share" type="button">แชร์ให้เพื่อน</button>
         </div>
       </figure>
-      <div class="saved-card glass reveal">
+      <div class="saved-card glass reveal reveal-left">
         <h3 class="saved-title">ข้อความที่บันทึกไว้ <span class="saved-count" id="saved-count"></span></h3>
         <p class="saved-note">รายการจะอยู่ตรงนี้ตราบใดที่ยังเปิดหน้าเว็บอยู่ · หายเมื่อรีเฟรช</p>
         <ul class="saved-list" id="saved-list"></ul>
@@ -119,7 +79,7 @@
     <section id="breathe" class="section">
       <h2 class="section-title reveal">หายใจพักใจ</h2>
       <p class="section-sub reveal">หายใจช้า ๆ ตามวงกลม สักครู่ใจจะเบาลง</p>
-      <div class="breathe-card glass reveal">
+      <div class="breathe-card glass reveal reveal-scale">
         <div class="breath-ring">
           <div class="breath-circle" id="breath-circle">
             <span id="breath-text">พร้อมเมื่อไหร่ก็เริ่มได้</span>
@@ -160,14 +120,8 @@
         <textarea id="feeling-input" rows="3" maxlength="500" placeholder="เขียนความรู้สึกของคุณวันนี้ (ไม่บังคับ)"></textarea>
         <button class="btn btn-primary" id="feeling-save" type="button">บันทึกความรู้สึก</button>
         <p class="privacy-note">ความรู้สึกของคุณอยู่บนหน้าเว็บนี้เท่านั้น ไม่ถูกส่งไปให้ผู้ใช้อื่นเห็น</p>
-        <div class="lock-overlay">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="11" width="14" height="9" rx="2.5"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>
-          <p class="lock-title">สำหรับสมาชิกเท่านั้น</p>
-          <p class="lock-text">เข้าสู่ระบบก่อน จึงจะบันทึกความรู้สึกได้</p>
-          <a class="btn btn-primary" href="#auth">เข้าสู่ระบบ</a>
-        </div>
       </div>
-      <div class="history-card glass reveal">
+      <div class="history-card glass reveal reveal-right">
         <h3 class="saved-title">ประวัติการบันทึกของฉัน <span class="saved-count" id="feeling-count"></span></h3>
         <p class="saved-note">บันทึกจะอยู่ตรงนี้ระหว่างที่เปิดหน้าเว็บอยู่ · หายเมื่อรีเฟรช</p>
         <ul class="saved-list" id="feeling-list"></ul>
@@ -178,18 +132,12 @@
     <section id="vent" class="section">
       <h2 class="section-title reveal">ระบายใจ</h2>
       <p class="section-sub reveal">เขียนออกมา เราฟัง ไม่ตัดสิน · ข้อความจะหายเมื่อรีเฟรชหน้าเว็บ</p>
-      <div class="chat-card glass reveal">
+      <div class="chat-card glass reveal reveal-left">
         <div class="chat-box" id="chat" aria-label="ข้อความในห้องระบายใจ"></div>
         <form class="chat-form" id="chat-form">
           <textarea id="chat-input" rows="2" maxlength="500" placeholder="เขียนระบายอะไรก็ได้ที่นี่..." required></textarea>
           <button class="btn btn-primary" type="submit">ส่งข้อความ</button>
         </form>
-        <div class="lock-overlay">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="11" width="14" height="9" rx="2.5"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>
-          <p class="lock-title">สำหรับสมาชิกเท่านั้น</p>
-          <p class="lock-text">เข้าสู่ระบบก่อน จึงจะระบายใจได้</p>
-          <a class="btn btn-primary" href="#auth">เข้าสู่ระบบ</a>
-        </div>
       </div>
     </section>
 
@@ -197,7 +145,7 @@
       <h2 class="section-title reveal">มุมพักใจ</h2>
       <p class="section-sub reveal">Relax Zone · เลือกกิจกรรมเยียวยาใจได้ตามใจ ทำช้า ๆ ไม่มีใครเร่ง</p>
       <div class="relax-grid">
-        <div class="relax-card glass reveal">
+        <div class="relax-card glass reveal reveal-left">
           <h3 class="relax-title">ฝึกหายใจ 4-7-8</h3>
           <p class="relax-desc">สูดเข้า 4 วินาที · กลั้นไว้ 7 วินาที · พ่นออกช้า ๆ 8 วินาที ทำซ้ำ 2-3 รอบ ใจจะสงบลง</p>
           <div class="relax-breath">
@@ -208,7 +156,7 @@
           <button class="btn btn-primary" id="relax-breath-btn" type="button">เริ่มฝึกหายใจ</button>
         </div>
 
-        <div class="relax-card glass reveal">
+        <div class="relax-card glass reveal reveal-right">
           <h3 class="relax-title">เสียงธรรมชาติ</h3>
           <p class="relax-desc">กดเปิดเสียงที่ชอบได้หลายเสียงพร้อมกัน ปิด-เปิดได้ตลอดเวลา</p>
           <div class="sound-grid" id="sound-grid">
@@ -239,7 +187,7 @@
           </label>
         </div>
 
-        <div class="relax-card glass reveal">
+        <div class="relax-card glass reveal reveal-left">
           <h3 class="relax-title">เพลงบรรเลง</h3>
           <p class="relax-desc">เพลงบรรเลงถูกสร้างขึ้นสด ๆ ด้วยเสียงจากเว็บเอง 100% ต้นฉบับของ HopeHub ไม่ใช้เพลงของผู้อื่น ใช้งานได้อย่างสบายใจ</p>
           <button class="btn btn-primary" id="music-btn" type="button">เปิดเพลงบรรเลง</button>
@@ -250,23 +198,17 @@
           </label>
         </div>
 
-        <div class="relax-card glass reveal">
+        <div class="relax-card glass reveal reveal-right">
           <h3 class="relax-title">ข้อความชวนพักผ่อน</h3>
           <blockquote class="calm-text" id="calm-text">วางไหล่ลง แล้วค่อย ๆ หายใจออกยาว ๆ หนึ่งครั้ง</blockquote>
           <p class="calm-author">— จากมุมพักใจ</p>
           <button class="btn btn-ghost" id="calm-random" type="button">สุ่มข้อความใหม่</button>
         </div>
 
-        <div class="relax-card glass reveal">
+        <div class="relax-card glass reveal reveal-left">
           <h3 class="relax-title">กิจกรรมเล็ก ๆ ช่วยผ่อนคลาย</h3>
           <p class="activity-text" id="activity-text">กดปุ่มด้านล่างเพื่อสุ่มกิจกรรมเล็ก ๆ แล้วลองทำช้า ๆ ไม่ต้องเก่ง ไม่ต้องรีบ</p>
           <button class="btn btn-ghost" id="activity-random" type="button">สุ่มกิจกรรม</button>
-        </div>
-        <div class="lock-overlay">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="11" width="14" height="9" rx="2.5"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>
-          <p class="lock-title">สำหรับสมาชิกเท่านั้น</p>
-          <p class="lock-text">เข้าสู่ระบบก่อน จึงจะใช้มุมพักใจได้</p>
-          <a class="btn btn-primary" href="#auth">เข้าสู่ระบบ</a>
         </div>
       </div>
     </section>
@@ -274,7 +216,7 @@
     <section id="community" class="section">
       <h2 class="section-title reveal">ชุมชนให้กำลังใจ</h2>
       <p class="section-sub reveal">ส่งข้อความให้กำลังใจเพื่อน ๆ กดหัวใจให้ข้อความที่ถูกใจ และรายงานข้อความที่ไม่เหมาะสมได้ · ทุกคนใช้ชื่อเล่นแบบไม่ระบุตัวตน ไม่มีข้อมูลส่วนตัวของใครปรากฏ</p>
-      <div class="community-card glass reveal">
+      <div class="community-card glass reveal reveal-right">
         <form class="community-form" id="community-form">
           <textarea id="community-input" rows="3" maxlength="500" placeholder="เขียนข้อความให้กำลังใจเพื่อน ๆ ..." required></textarea>
           <button class="btn btn-primary" type="submit">ส่งข้อความให้กำลังใจ</button>
@@ -282,32 +224,6 @@
         <p class="community-note">ระบบจะตรวจคำหยาบ คำกลั่นแกล้ง และข้อมูลส่วนตัวก่อนลงข้อความใหม่ · ข้อความที่ถูกรายงาน 3 ครั้งจะถูกซ่อนอัตโนมัติ</p>
         <ul class="community-list" id="community-list"></ul>
         <p class="saved-empty" id="community-empty">กำลังโหลดข้อความจากเพื่อน ๆ ...</p>
-        <div class="lock-overlay">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="11" width="14" height="9" rx="2.5"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>
-          <p class="lock-title">สำหรับสมาชิกเท่านั้น</p>
-          <p class="lock-text">เข้าสู่ระบบก่อน จึงจะใช้ชุมชนได้</p>
-          <a class="btn btn-primary" href="#auth">เข้าสู่ระบบ</a>
-        </div>
-      </div>
-    </section>
-
-    <section id="profile" class="section" hidden>
-      <h2 class="section-title reveal">โปรไฟล์ของฉัน</h2>
-      <p class="section-sub reveal">แก้ไขชื่อที่ใช้แสดงและข้อความถึงตัวเองได้ · ข้อมูลถูกบันทึกลงฐานข้อมูลแล้ว</p>
-      <div class="profile-card glass reveal">
-        <p class="profile-email" id="profile-email"></p>
-        <label class="field">
-          <span>ชื่อที่ใช้แสดง</span>
-          <input type="text" id="profile-name" maxlength="50" placeholder="ชื่อที่ต้องการให้คนอื่นเห็น">
-        </label>
-        <label class="field">
-          <span>ข้อความถึงตัวเอง (ไม่บังคับ)</span>
-          <textarea id="profile-motto" rows="3" maxlength="200" placeholder="เช่น วันนี้ไม่ต้องเก่ง แค่ใจดีกับตัวเองก็พอ"></textarea>
-        </label>
-        <div class="profile-actions">
-          <button class="btn btn-primary" id="profile-save" type="button">บันทึกโปรไฟล์</button>
-          <button class="btn btn-ghost" id="logout-btn" type="button">ออกจากระบบ</button>
-        </div>
       </div>
     </section>
   </main>

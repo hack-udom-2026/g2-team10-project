@@ -25,6 +25,33 @@ const observer = new IntersectionObserver((entries) => {
 
 reveals.forEach((el) => observer.observe(el));
 
+const hero = document.querySelector(".hero");
+const nav = document.querySelector(".nav");
+const progressBar = document.querySelector(".scroll-progress");
+const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+let scrollPending = false;
+
+function onScroll() {
+  const y = window.scrollY;
+  const max = document.documentElement.scrollHeight - window.innerHeight;
+  progressBar.style.transform = "scaleX(" + (max > 0 ? Math.min(y / max, 1) : 0) + ")";
+  nav.classList.toggle("scrolled", y > 40);
+  if (!reduceMotion) {
+    hero.style.opacity = Math.max(1 - y / 700, 0).toFixed(2);
+  }
+}
+
+window.addEventListener("scroll", () => {
+  if (scrollPending) return;
+  scrollPending = true;
+  requestAnimationFrame(() => {
+    onScroll();
+    scrollPending = false;
+  });
+}, { passive: true });
+
+onScroll();
+
 const greeting = document.getElementById("greeting");
 const hour = new Date().getHours();
 
@@ -318,7 +345,6 @@ function renderFeelings() {
 }
 
 feelingSaveBtn.addEventListener("click", () => {
-  if (needLogin()) return;
   if (!selectedMood) {
     showToast("เลือกอารมณ์ของคุณก่อนนะ");
     return;
@@ -443,7 +469,6 @@ function render() {
 
 form.addEventListener("submit", (event) => {
   event.preventDefault();
-  if (needLogin()) return;
   const text = input.value.trim();
   if (text === "") return;
   messages.push({ name: myName, mine: true, time: timeNow(), hugs: 0, text });
@@ -656,7 +681,6 @@ const activeSounds = {};
 soundGrid.addEventListener("click", (event) => {
   const btn = event.target.closest(".sound-btn");
   if (!btn) return;
-  if (needLogin()) return;
   const key = btn.dataset.sound;
   if (activeSounds[key]) {
     activeSounds[key]();
@@ -748,7 +772,6 @@ function musicTick() {
 }
 
 musicBtn.addEventListener("click", () => {
-  if (needLogin()) return;
   if (musicOn) {
     clearTimeout(musicTimer);
     musicOn = false;
@@ -803,7 +826,6 @@ function relaxBreathCycle() {
 }
 
 relaxBreathBtn.addEventListener("click", () => {
-  if (needLogin()) return;
   if (relaxBreathing) {
     relaxBreathStop();
     return;
@@ -833,7 +855,6 @@ const calmRandom = document.getElementById("calm-random");
 let calmIndex = 0;
 
 calmRandom.addEventListener("click", () => {
-  if (needLogin()) return;
   let next = calmIndex;
   while (next === calmIndex) {
     next = Math.floor(Math.random() * calmMessages.length);
@@ -865,7 +886,6 @@ const activityRandom = document.getElementById("activity-random");
 let activityIndex = -1;
 
 activityRandom.addEventListener("click", () => {
-  if (needLogin()) return;
   let next = activityIndex;
   while (next === activityIndex) {
     next = Math.floor(Math.random() * smallActivities.length);
@@ -927,7 +947,6 @@ function communityItem(msg) {
   heartCount.textContent = msg.hearts;
   heartBtn.append(heartCount);
   heartBtn.addEventListener("click", async () => {
-    if (needLogin()) return;
     try {
       const res = await fetch("/api/messages/" + msg.id + "/heart", { method: "POST" });
       if (!res.ok) return;
@@ -941,7 +960,6 @@ function communityItem(msg) {
   reportBtn.type = "button";
   reportBtn.textContent = "รายงาน";
   reportBtn.addEventListener("click", async () => {
-    if (needLogin()) return;
     if (reportedIds.has(msg.id)) {
       showToast("คุณรายงานข้อความนี้ไปแล้ว");
       return;
@@ -983,7 +1001,6 @@ async function loadCommunity() {
 
 communityForm.addEventListener("submit", async (event) => {
   event.preventDefault();
-  if (needLogin()) return;
   const text = communityInput.value.trim();
   if (text === "") return;
   try {
@@ -1007,169 +1024,3 @@ communityForm.addEventListener("submit", async (event) => {
 });
 
 loadCommunity();
-
-const navLogin = document.getElementById("nav-login");
-const navUser = document.getElementById("nav-user");
-const navUserName = document.getElementById("nav-user-name");
-const authSection = document.getElementById("auth");
-const profileSection = document.getElementById("profile");
-const tabLogin = document.getElementById("tab-login");
-const tabRegister = document.getElementById("tab-register");
-const loginForm = document.getElementById("login-form");
-const registerForm = document.getElementById("register-form");
-const googleBtn = document.getElementById("google-btn");
-const profileEmail = document.getElementById("profile-email");
-const profileName = document.getElementById("profile-name");
-const profileMotto = document.getElementById("profile-motto");
-const profileSave = document.getElementById("profile-save");
-const logoutBtn = document.getElementById("logout-btn");
-
-let me = null;
-
-function setAuthUI(user) {
-  me = user;
-  document.body.classList.toggle("logged-out", !user);
-  if (user) {
-    authSection.hidden = true;
-    profileSection.hidden = false;
-    navLogin.hidden = true;
-    navUser.hidden = false;
-    navUserName.textContent = user.name;
-    profileEmail.textContent = "บัญชีของ: " + user.email;
-    profileName.value = user.name;
-    profileMotto.value = user.motto || "";
-  } else {
-    authSection.hidden = false;
-    profileSection.hidden = true;
-    navLogin.hidden = false;
-    navUser.hidden = true;
-  }
-}
-
-function needLogin() {
-  if (me) return false;
-  showToast("ต้องเข้าสู่ระบบก่อนจึงจะใช้ส่วนนี้ได้นะ");
-  location.hash = "#auth";
-  return true;
-}
-
-async function checkAuth() {
-  try {
-    const res = await fetch("/api/me");
-    if (!res.ok) throw new Error();
-    setAuthUI(await res.json());
-  } catch (error) {
-    setAuthUI(null);
-  }
-}
-
-tabLogin.addEventListener("click", () => {
-  tabLogin.classList.add("selected");
-  tabRegister.classList.remove("selected");
-  loginForm.hidden = false;
-  registerForm.hidden = true;
-});
-
-tabRegister.addEventListener("click", () => {
-  tabRegister.classList.add("selected");
-  tabLogin.classList.remove("selected");
-  registerForm.hidden = false;
-  loginForm.hidden = true;
-});
-
-loginForm.addEventListener("submit", async (event) => {
-  event.preventDefault();
-  const email = document.getElementById("login-email").value.trim();
-  const password = document.getElementById("login-password").value;
-  try {
-    const res = await fetch("/api/auth/login", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ email, password }),
-    });
-    const data = await res.json().catch(() => ({}));
-    if (!res.ok) {
-      showToast(data.error || "เข้าสู่ระบบไม่สำเร็จ ลองอีกครั้งนะ");
-      return;
-    }
-    setAuthUI(data);
-    showToast("เข้าสู่ระบบแล้ว ยินดีต้อนรับกลับมานะ");
-    location.hash = "#home";
-  } catch (error) {
-    showToast("เชื่อมต่อไม่ได้ ลองอีกครั้งนะ");
-  }
-});
-
-registerForm.addEventListener("submit", async (event) => {
-  event.preventDefault();
-  const email = document.getElementById("register-email").value.trim();
-  const name = document.getElementById("register-name").value.trim();
-  const password = document.getElementById("register-password").value;
-  try {
-    const res = await fetch("/api/auth/register", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ email, name, password }),
-    });
-    const data = await res.json().catch(() => ({}));
-    if (!res.ok) {
-      showToast(data.error || "สมัครสมาชิกไม่สำเร็จ ลองอีกครั้งนะ");
-      return;
-    }
-    setAuthUI(data);
-    showToast("สมัครสมาชิกและเข้าสู่ระบบแล้ว");
-    location.hash = "#home";
-  } catch (error) {
-    showToast("เชื่อมต่อไม่ได้ ลองอีกครั้งนะ");
-  }
-});
-
-googleBtn.addEventListener("click", () => {
-  window.location.href = "/api/auth/google";
-});
-
-profileSave.addEventListener("click", async () => {
-  const name = profileName.value.trim();
-  const motto = profileMotto.value.trim();
-  if (name === "") {
-    showToast("กรุณาใส่ชื่อที่ใช้แสดงก่อนนะ");
-    return;
-  }
-  try {
-    const res = await fetch("/api/me", {
-      method: "PUT",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ name, motto }),
-    });
-    const data = await res.json().catch(() => ({}));
-    if (!res.ok) {
-      showToast(data.error || "บันทึกไม่สำเร็จ ลองอีกครั้งนะ");
-      return;
-    }
-    setAuthUI(data);
-    showToast("บันทึกโปรไฟล์แล้ว");
-  } catch (error) {
-    showToast("เชื่อมต่อไม่ได้ ลองอีกครั้งนะ");
-  }
-});
-
-logoutBtn.addEventListener("click", async () => {
-  try {
-    await fetch("/api/auth/logout", { method: "POST" });
-  } catch (error) {}
-  setAuthUI(null);
-  showToast("ออกจากระบบแล้ว พักใจตรงนี้ได้เสมอนะ");
-  window.scrollTo(0, 0);
-});
-
-const googleState = new URLSearchParams(location.search).get("google");
-if (googleState) {
-  if (googleState === "notset") {
-    showToast("Google Login ยังไม่ได้ตั้งค่า ต้องให้ครูตั้งค่า Client ID ก่อน");
-  } else {
-    showToast("เข้าสู่ระบบด้วย Google ไม่สำเร็จ ลองอีกครั้งนะ");
-  }
-  history.replaceState(null, "", "/");
-}
-
-checkAuth();
