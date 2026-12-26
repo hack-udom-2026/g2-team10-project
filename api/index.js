@@ -19,30 +19,89 @@ const blockedWords = [
 
 const minutesAgo = (m) => new Date(Date.now() - m * 60000).toISOString();
 
-const messages = [
+const lastPostAt = new Map();
+
+const initialMessages = [
   {
     id: 3,
     name: "ดาวดวงน้อย",
     text: "ใครกำลังเหนื่อยอยู่ ช้าลงได้นะ เราไม่ได้แข่งกับใคร เอาเท่าที่ทำได้ก็เก่งมากแล้ว",
     time: minutesAgo(24),
-    hearts: 8,
-    heartedBy: [],
-    reports: 0,
-    hidden: false,
-    replies: [
-      { id: 101, name: "เมฆก้อนเล็ก", text: "ขอบคุณนะ อ่านแล้วรู้สึกอุ่นขึ้นเยอะเลย", time: minutesAgo(10) },
-    ],
+    reply: { name: "เมฆก้อนเล็ก", text: "ขอบคุณนะ อ่านแล้วรู้สึกอุ่นขึ้นเยอะเลย", time: minutesAgo(10) },
   },
-  { id: 2, name: "ต้นไม้เล็ก ๆ", text: "ขอบคุณทุกคนที่แวะมาให้กำลังใจกัน แค่ได้อ่านก็รู้สึกอุ่นขึ้นแล้ว", time: minutesAgo(120), hearts: 12, heartedBy: [], reports: 0, hidden: false, replies: [] },
-  { id: 1, name: "น้องแมว", text: "ใครกำลังอ่านข้อความนี้อยู่ ให้กำลังใจนะ เชื่อว่าผ่านวันนี้ไปได้แน่นอน", time: minutesAgo(300), hearts: 21, heartedBy: [], reports: 0, hidden: false, replies: [] },
+  { id: 2, name: "ต้นไม้เล็ก ๆ", text: "ขอบคุณทุกคนที่แวะมาให้กำลังใจกัน แค่ได้อ่านก็รู้สึกอุ่นขึ้นแล้ว", time: minutesAgo(120) },
+  { id: 1, name: "น้องแมว", text: "ใครกำลังอ่านข้อความนี้อยู่ ให้กำลังใจนะ เชื่อว่าผ่านวันนี้ไปได้แน่นอน", time: minutesAgo(300) },
 ];
 
-let nextId = 4;
-const lastPostAt = new Map();
+let messagesReady = null;
 
-function findMessage(id) {
+function ensureMessageTables() {
+  if (!messagesReady) {
+    messagesReady = initMessageTables().catch((error) => {
+      messagesReady = null;
+      throw error;
+    });
+  }
+  return messagesReady;
+}
+
+async function initMessageTables() {
+  const existed = await env.DB.prepare(
+    "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'messages'"
+  ).first();
+  await env.DB.prepare(
+    `CREATE TABLE IF NOT EXISTS messages (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      name TEXT NOT NULL,
+      text TEXT NOT NULL,
+      hearts INTEGER NOT NULL DEFAULT 0,
+      reports INTEGER NOT NULL DEFAULT 0,
+      hidden INTEGER NOT NULL DEFAULT 0,
+      created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+    )`
+  ).run();
+  await env.DB.prepare(
+    `CREATE TABLE IF NOT EXISTS replies (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      message_id INTEGER NOT NULL REFERENCES messages(id) ON DELETE CASCADE,
+      name TEXT NOT NULL,
+      text TEXT NOT NULL,
+      created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+    )`
+  ).run();
+  await env.DB.prepare(
+    `CREATE TABLE IF NOT EXISTS message_hearts (
+      message_id INTEGER NOT NULL REFERENCES messages(id) ON DELETE CASCADE,
+      ip TEXT NOT NULL,
+      PRIMARY KEY (message_id, ip)
+    )`
+  ).run();
+  await env.DB.prepare(
+    `CREATE TABLE IF NOT EXISTS message_reports (
+      message_id INTEGER NOT NULL REFERENCES messages(id) ON DELETE CASCADE,
+      ip TEXT NOT NULL,
+      PRIMARY KEY (message_id, ip)
+    )`
+  ).run();
+  await env.DB.prepare("CREATE INDEX IF NOT EXISTS idx_replies_message ON replies(message_id)").run();
+  if (!existed) {
+    for (const m of initialMessages) {
+      await env.DB.prepare("INSERT INTO messages (id, name, text, created_at) VALUES (?, ?, ?, ?)")
+        .bind(m.id, m.name, m.text, m.time)
+        .run();
+      if (m.reply) {
+        await env.DB.prepare("INSERT INTO replies (message_id, name, text, created_at) VALUES (?, ?, ?, ?)")
+          .bind(m.id, m.reply.name, m.reply.text, m.reply.time)
+          .run();
+      }
+    }
+  }
+}
+
+async function findMessage(id) {
   const num = Number(id);
-  return messages.find((m) => m.id === num) || null;
+  if (!Number.isInteger(num)) return null;
+  return env.DB.prepare("SELECT id, name, text, hidden FROM messages WHERE id = ?").bind(num).first();
 }
 
 function visitorIp(req) {
@@ -61,28 +120,50 @@ function textError(text) {
   return null;
 }
 
-function publicMessage(m, ip) {
+function publicMessage(row, replies) {
   const base = {
-    id: m.id,
-    name: m.name,
-    time: m.time,
-    hearts: m.hearts,
-    hearted: m.heartedBy.includes(ip),
-    hidden: m.hidden,
+    id: row.id,
+    name: row.name,
+    time: row.created_at,
+    hearts: row.hearts ?? 0,
+    hearted: Boolean(row.hearted),
+    hidden: Boolean(row.hidden),
   };
-  if (!m.hidden) {
-    base.text = m.text;
-    base.replies = m.replies;
+  if (!base.hidden) {
+    base.text = row.text;
+    base.replies = (replies || []).map(replyFromRow);
   }
   return base;
 }
 
-app.get("/api/messages", (req, res) => {
+function replyFromRow(row) {
+  return { id: row.id, name: row.name, text: row.text, time: row.created_at };
+}
+
+app.get("/api/messages", async (req, res) => {
+  await ensureMessageTables();
   const ip = visitorIp(req);
-  res.json(messages.map((m) => publicMessage(m, ip)));
+  const { results: rows } = await env.DB.prepare(
+    `SELECT m.id, m.name, m.text, m.created_at, m.hidden,
+      (SELECT COUNT(*) FROM message_hearts h WHERE h.message_id = m.id) AS hearts,
+      EXISTS (SELECT 1 FROM message_hearts h WHERE h.message_id = m.id AND h.ip = ?) AS hearted
+     FROM messages m
+     ORDER BY m.id DESC
+     LIMIT 100`
+  ).bind(ip).all();
+  const { results: replyRows } = await env.DB.prepare(
+    "SELECT id, message_id, name, text, created_at FROM replies ORDER BY id ASC"
+  ).all();
+  const repliesByMessage = new Map();
+  for (const reply of replyRows) {
+    const list = repliesByMessage.get(reply.message_id) || [];
+    list.push(reply);
+    repliesByMessage.set(reply.message_id, list);
+  }
+  res.json(rows.map((row) => publicMessage(row, repliesByMessage.get(row.id))));
 });
 
-app.post("/api/messages", (req, res) => {
+app.post("/api/messages", async (req, res) => {
   const text = typeof req.body?.text === "string" ? req.body.text.trim() : "";
   const error = textError(text);
   if (error) {
@@ -94,25 +175,18 @@ app.post("/api/messages", (req, res) => {
     return res.status(400).json({ error: "พิมพ์ถี่เกินไปนิดนึง พักหายใจลึก ๆ แล้วลองใหม่นะ" });
   }
   lastPostAt.set(ip, Date.now());
-  const message = {
-    id: nextId,
-    name: anonymousNames[Math.floor(Math.random() * anonymousNames.length)],
-    text,
-    time: new Date().toISOString(),
-    hearts: 0,
-    heartedBy: [],
-    reports: 0,
-    hidden: false,
-    replies: [],
-  };
-  nextId += 1;
-  messages.unshift(message);
-  while (messages.length > 100) messages.pop();
-  res.status(201).json(publicMessage(message, ip));
+  await ensureMessageTables();
+  const row = await env.DB.prepare(
+    "INSERT INTO messages (name, text, created_at) VALUES (?, ?, ?) RETURNING id, name, text, created_at, hidden"
+  )
+    .bind(anonymousNames[Math.floor(Math.random() * anonymousNames.length)], text, new Date().toISOString())
+    .first();
+  res.status(201).json(publicMessage({ ...row, hearts: 0, hearted: 0 }, []));
 });
 
-app.post("/api/messages/:id/reply", (req, res) => {
-  const message = findMessage(req.params.id);
+app.post("/api/messages/:id/reply", async (req, res) => {
+  await ensureMessageTables();
+  const message = await findMessage(req.params.id);
   if (!message) {
     return res.status(404).json({ error: "ไม่พบข้อความนี้" });
   }
@@ -130,53 +204,71 @@ app.post("/api/messages/:id/reply", (req, res) => {
     return res.status(400).json({ error: "พิมพ์ถี่เกินไปนิดนึง พักหายใจลึก ๆ แล้วลองใหม่นะ" });
   }
   lastPostAt.set(ip, Date.now());
-  const reply = {
-    id: nextId,
-    name: anonymousNames[Math.floor(Math.random() * anonymousNames.length)],
-    text,
-    time: new Date().toISOString(),
-  };
-  nextId += 1;
-  message.replies.push(reply);
-  res.status(201).json(reply);
+  const row = await env.DB.prepare(
+    "INSERT INTO replies (message_id, name, text, created_at) VALUES (?, ?, ?, ?) RETURNING id, name, text, created_at"
+  )
+    .bind(message.id, anonymousNames[Math.floor(Math.random() * anonymousNames.length)], text, new Date().toISOString())
+    .first();
+  res.status(201).json(replyFromRow(row));
 });
 
-app.post("/api/messages/:id/heart", (req, res) => {
-  const message = findMessage(req.params.id);
+app.post("/api/messages/:id/heart", async (req, res) => {
+  await ensureMessageTables();
+  const message = await findMessage(req.params.id);
   if (!message) {
     return res.status(404).json({ error: "ไม่พบข้อความนี้" });
   }
   const ip = visitorIp(req);
-  const index = message.heartedBy.indexOf(ip);
-  if (index === -1) {
-    message.heartedBy.push(ip);
-    message.hearts += 1;
-  } else {
-    message.heartedBy.splice(index, 1);
-    message.hearts = Math.max(0, message.hearts - 1);
+  const inserted = await env.DB.prepare(
+    "INSERT OR IGNORE INTO message_hearts (message_id, ip) VALUES (?, ?)"
+  )
+    .bind(message.id, ip)
+    .run();
+  let hearted = true;
+  if (inserted.meta.changes === 0) {
+    await env.DB.prepare("DELETE FROM message_hearts WHERE message_id = ? AND ip = ?").bind(message.id, ip).run();
+    hearted = false;
   }
-  res.json({ id: message.id, hearts: message.hearts, hearted: index === -1, hidden: message.hidden });
+  const countRow = await env.DB.prepare("SELECT COUNT(*) AS count FROM message_hearts WHERE message_id = ?")
+    .bind(message.id)
+    .first();
+  res.json({ id: message.id, hearts: countRow.count, hearted, hidden: Boolean(message.hidden) });
 });
 
-app.post("/api/messages/:id/report", (req, res) => {
-  const message = findMessage(req.params.id);
+app.post("/api/messages/:id/report", async (req, res) => {
+  await ensureMessageTables();
+  const message = await findMessage(req.params.id);
   if (!message) {
     return res.status(404).json({ error: "ไม่พบข้อความนี้" });
   }
-  message.reports += 1;
-  if (message.reports >= 3) {
-    message.hidden = true;
+  await env.DB.prepare("INSERT OR IGNORE INTO message_reports (message_id, ip) VALUES (?, ?)")
+    .bind(message.id, visitorIp(req))
+    .run();
+  const countRow = await env.DB.prepare("SELECT COUNT(*) AS count FROM message_reports WHERE message_id = ?")
+    .bind(message.id)
+    .first();
+  let hidden = Boolean(message.hidden);
+  if (!hidden && countRow.count >= 3) {
+    await env.DB.prepare("UPDATE messages SET hidden = 1 WHERE id = ?").bind(message.id).run();
+    hidden = true;
   }
-  res.json({ id: message.id, hidden: message.hidden });
+  res.json({ id: message.id, hidden });
 });
 
-app.delete("/api/messages/:id", (req, res) => {
-  const num = Number(req.params.id);
-  const index = messages.findIndex((m) => m.id === num);
-  if (index === -1) {
+app.delete("/api/messages/:id", async (req, res) => {
+  await ensureMessageTables();
+  const id = Number(req.params.id);
+  if (!Number.isInteger(id)) {
     return res.status(404).json({ error: "ไม่พบข้อความนี้" });
   }
-  messages.splice(index, 1);
+  const row = await env.DB.prepare("SELECT id FROM messages WHERE id = ?").bind(id).first();
+  if (!row) {
+    return res.status(404).json({ error: "ไม่พบข้อความนี้" });
+  }
+  await env.DB.prepare("DELETE FROM replies WHERE message_id = ?").bind(id).run();
+  await env.DB.prepare("DELETE FROM message_hearts WHERE message_id = ?").bind(id).run();
+  await env.DB.prepare("DELETE FROM message_reports WHERE message_id = ?").bind(id).run();
+  await env.DB.prepare("DELETE FROM messages WHERE id = ?").bind(id).run();
   res.status(204).end();
 });
 
