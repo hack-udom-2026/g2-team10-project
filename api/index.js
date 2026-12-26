@@ -21,7 +21,7 @@ const minutesAgo = (m) => new Date(Date.now() - m * 60000).toISOString();
 
 const lastPostAt = new Map();
 
-const initialMessages = [
+const initialMessages = () => [
   {
     id: 3,
     name: "ดาวดวงน้อย",
@@ -85,7 +85,7 @@ async function initMessageTables() {
   ).run();
   await env.DB.prepare("CREATE INDEX IF NOT EXISTS idx_replies_message ON replies(message_id)").run();
   if (!existed) {
-    for (const m of initialMessages) {
+    for (const m of initialMessages()) {
       await env.DB.prepare("INSERT INTO messages (id, name, text, created_at) VALUES (?, ?, ?, ?)")
         .bind(m.id, m.name, m.text, m.time)
         .run();
@@ -94,6 +94,16 @@ async function initMessageTables() {
           .bind(m.id, m.reply.name, m.reply.text, m.reply.time)
           .run();
       }
+    }
+  }
+  for (const m of initialMessages()) {
+    await env.DB.prepare("UPDATE messages SET created_at = ? WHERE id = ? AND created_at < '2000'")
+      .bind(m.time, m.id)
+      .run();
+    if (m.reply) {
+      await env.DB.prepare("UPDATE replies SET created_at = ? WHERE message_id = ? AND created_at < '2000'")
+        .bind(m.reply.time, m.id)
+        .run();
     }
   }
 }
