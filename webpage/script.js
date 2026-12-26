@@ -165,6 +165,159 @@ function showToast(message) {
   toastTimer = setTimeout(() => toast.classList.remove("show"), 2400);
 }
 
+const accountBtn = document.getElementById("account-btn");
+const loginGate = document.getElementById("login-gate");
+const loginForm = document.getElementById("login-form");
+const loginName = document.getElementById("login-name");
+const loginError = document.getElementById("login-error");
+const loginClose = document.getElementById("login-close");
+const loginLater = document.getElementById("login-later");
+const protectedFieldSelector = "#feelings textarea, #vent textarea, #relax .item-form input, #community textarea, #community .reply-form input";
+const protectedClickSelector = [
+  "#feeling-save",
+  "#feeling-list .mini-btn",
+  "#vent form button",
+  "#relax .item-form button",
+  "#item-list .item-check",
+  "#item-list .item-text",
+  "#item-list .mini-btn",
+  "#community form button",
+  "#community-list .mini-btn",
+].join(", ");
+const protectedFormSelector = "#vent form, #relax .item-form, #community form";
+
+let currentUser = "";
+try {
+  currentUser = sessionStorage.getItem("hopehub-user") || "";
+} catch (error) {}
+let loginReturnFocus = null;
+
+function syncFieldLocks() {
+  document.querySelectorAll(protectedFieldSelector).forEach((field) => {
+    field.readOnly = !currentUser;
+  });
+}
+
+function syncAccountUI() {
+  if (currentUser) {
+    accountBtn.textContent = "คุณ " + currentUser + " · ออก";
+    accountBtn.classList.add("logged-in");
+    accountBtn.setAttribute("aria-label", "ออกจากระบบของคุณ " + currentUser);
+  } else {
+    accountBtn.textContent = "เข้าสู่ระบบ";
+    accountBtn.classList.remove("logged-in");
+    accountBtn.setAttribute("aria-label", "เข้าสู่ระบบ");
+  }
+}
+
+function closeLogin() {
+  loginGate.hidden = true;
+  document.body.classList.remove("login-open");
+  loginError.textContent = "";
+  loginReturnFocus = null;
+}
+
+function openLogin(focusTarget) {
+  if (currentUser) return;
+  loginReturnFocus = focusTarget || null;
+  if (navLinks.classList.contains("open")) {
+    navLinks.classList.remove("open");
+    navToggle.setAttribute("aria-expanded", "false");
+  }
+  loginGate.hidden = false;
+  document.body.classList.add("login-open");
+  loginError.textContent = "";
+  requestAnimationFrame(() => loginName.focus());
+}
+
+function blockProtectedField(event) {
+  if (currentUser) return;
+  const field = event.target.closest ? event.target.closest(protectedFieldSelector) : null;
+  if (!field) return;
+  event.preventDefault();
+  event.stopPropagation();
+  openLogin(field);
+}
+
+function blockProtectedClick(event) {
+  if (currentUser) return;
+  const target = event.target.closest ? event.target.closest(protectedClickSelector) : null;
+  if (!target) return;
+  event.preventDefault();
+  event.stopPropagation();
+  const form = target.closest("form");
+  const field = form
+    ? form.querySelector("textarea, input[type='text']")
+    : target.id === "feeling-save"
+      ? document.getElementById("feeling-input")
+      : null;
+  openLogin(field);
+}
+
+function blockProtectedSubmit(event) {
+  if (currentUser) return;
+  const form = event.target;
+  if (!form.matches || !form.matches(protectedFormSelector)) return;
+  event.preventDefault();
+  event.stopPropagation();
+  openLogin(form.querySelector("textarea, input[type='text']"));
+}
+
+document.addEventListener("pointerdown", blockProtectedField, true);
+document.addEventListener("focusin", blockProtectedField, true);
+document.addEventListener("beforeinput", blockProtectedField, true);
+document.addEventListener("click", blockProtectedClick, true);
+document.addEventListener("submit", blockProtectedSubmit, true);
+
+accountBtn.addEventListener("click", () => {
+  if (!currentUser) {
+    openLogin(null);
+    return;
+  }
+  currentUser = "";
+  try {
+    sessionStorage.removeItem("hopehub-user");
+  } catch (error) {}
+  syncFieldLocks();
+  syncAccountUI();
+  showToast("ออกจากระบบแล้ว");
+});
+
+loginForm.addEventListener("submit", (event) => {
+  event.preventDefault();
+  const name = loginName.value.trim();
+  if (name === "") {
+    loginError.textContent = "ใส่ชื่อที่อยากให้เรียกก่อนนะ";
+    loginName.focus();
+    return;
+  }
+  currentUser = name;
+  try {
+    sessionStorage.setItem("hopehub-user", name);
+  } catch (error) {}
+  const focusTarget = loginReturnFocus;
+  closeLogin();
+  syncFieldLocks();
+  syncAccountUI();
+  showToast("เข้าสู่ระบบแล้ว ยินดีต้อนรับ " + name);
+  loginName.value = "";
+  if (focusTarget && document.contains(focusTarget)) {
+    setTimeout(() => focusTarget.focus(), 80);
+  } else {
+    setTimeout(() => accountBtn.focus({ preventScroll: true }), 80);
+  }
+});
+
+loginClose.addEventListener("click", closeLogin);
+loginLater.addEventListener("click", closeLogin);
+loginGate.querySelector("[data-login-close]").addEventListener("click", closeLogin);
+document.addEventListener("keydown", (event) => {
+  if (event.key === "Escape" && !loginGate.hidden) closeLogin();
+});
+
+syncFieldLocks();
+syncAccountUI();
+
 async function shareQuote(text, author) {
   const shareText = text + "\n" + author + "\n\nจาก HopeHub – Your Safe Space";
   if (navigator.share) {
@@ -1046,6 +1199,7 @@ function communityItem(msg) {
   replyInput.maxLength = 500;
   replyInput.placeholder = "เขียนตอบกลับให้กำลังใจ...";
   replyInput.required = true;
+  replyInput.readOnly = !currentUser;
 
   const replySend = document.createElement("button");
   replySend.className = "btn btn-primary";
