@@ -180,59 +180,68 @@ app.delete("/api/messages/:id", (req, res) => {
   res.status(204).end();
 });
 
-const items = [
-  { id: 3, title: "นอนมองดาวสักครู่", done: false },
-  { id: 2, title: "รดน้ำต้นไม้หนึ่งรอบ", done: true },
-  { id: 1, title: "อ่านหนังสือเบา ๆ 10 นาที", done: false },
-];
+let itemsTableReady = null;
 
-let nextItemId = 4;
-
-function findItem(id) {
-  const num = Number(id);
-  return items.find((i) => i.id === num) || null;
+function ensureItemsTable() {
+  if (!itemsTableReady) {
+    itemsTableReady = env.DB.prepare(
+      "CREATE TABLE IF NOT EXISTS items (id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT NOT NULL, done INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)"
+    ).run();
+  }
+  return itemsTableReady;
 }
 
-app.get("/api/items", (req, res) => {
-  res.json(items);
+function itemFromRow(row) {
+  return { id: row.id, title: row.title, done: Boolean(row.done) };
+}
+
+app.get("/api/items", async (req, res) => {
+  await ensureItemsTable();
+  const { results } = await env.DB.prepare("SELECT id, title, done FROM items ORDER BY id DESC").all();
+  res.json(results.map(itemFromRow));
 });
 
-app.post("/api/items", (req, res) => {
+app.post("/api/items", async (req, res) => {
   const title = typeof req.body?.title === "string" ? req.body.title.trim() : "";
   if (title === "") {
     return res.status(400).json({ error: "กรุณาใส่ชื่อรายการก่อนนะ" });
   }
-  const item = { id: nextItemId, title, done: false };
-  nextItemId += 1;
-  items.unshift(item);
-  res.status(201).json(item);
+  await ensureItemsTable();
+  const row = await env.DB.prepare("INSERT INTO items (title) VALUES (?) RETURNING *").bind(title).first();
+  res.status(201).json(itemFromRow(row));
 });
 
-app.put("/api/items/:id", (req, res) => {
-  const item = findItem(req.params.id);
-  if (!item) {
+app.put("/api/items/:id", async (req, res) => {
+  await ensureItemsTable();
+  const id = Number(req.params.id);
+  const current = await env.DB.prepare("SELECT id, title, done FROM items WHERE id = ?").bind(id).first();
+  if (!current) {
     return res.status(404).json({ error: "ไม่พบรายการนี้" });
   }
+  let title = current.title;
   if (req.body?.title !== undefined) {
-    const title = typeof req.body.title === "string" ? req.body.title.trim() : "";
+    title = typeof req.body.title === "string" ? req.body.title.trim() : "";
     if (title === "") {
       return res.status(400).json({ error: "กรุณาใส่ชื่อรายการก่อนนะ" });
     }
-    item.title = title;
   }
-  if (req.body?.done !== undefined) {
-    item.done = Boolean(req.body.done);
-  }
-  res.json(item);
-});
-
-app.delete("/api/items/:id", (req, res) => {
-  const num = Number(req.params.id);
-  const index = items.findIndex((i) => i.id === num);
-  if (index === -1) {
+  const done = req.body?.done !== undefined ? (req.body.done ? 1 : 0) : current.done;
+  const row = await env.DB.prepare("UPDATE items SET title = ?, done = ? WHERE id = ? RETURNING *")
+    .bind(title, done, id)
+    .first();
+  if (!row) {
     return res.status(404).json({ error: "ไม่พบรายการนี้" });
   }
-  items.splice(index, 1);
+  res.json(itemFromRow(row));
+});
+
+app.delete("/api/items/:id", async (req, res) => {
+  await ensureItemsTable();
+  const id = Number(req.params.id);
+  const row = await env.DB.prepare("DELETE FROM items WHERE id = ? RETURNING id").bind(id).first();
+  if (!row) {
+    return res.status(404).json({ error: "ไม่พบรายการนี้" });
+  }
   res.status(204).end();
 });
 

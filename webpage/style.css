@@ -2026,6 +2026,9 @@ body.intro-open {
 }
 
 .item-form .btn {
+  margin-top: 0;
+  width: auto;
+  flex-shrink: 0;
   padding: 12px 22px;
   white-space: nowrap;
 }
@@ -2034,6 +2037,11 @@ body.intro-open {
   .item-form,
   .reply-form {
     flex-direction: column;
+  }
+
+  .item-form .btn,
+  .reply-form .btn {
+    width: 100%;
   }
 }
 
