@@ -101,5 +101,61 @@ app.post("/api/messages/:id/report", (req, res) => {
   res.json({ id: message.id, hidden: message.hidden });
 });
 
+const items = [
+  { id: 3, title: "นอนมองดาวสักครู่", done: false },
+  { id: 2, title: "รดน้ำต้นไม้หนึ่งรอบ", done: true },
+  { id: 1, title: "อ่านหนังสือเบา ๆ 10 นาที", done: false },
+];
+
+let nextItemId = 4;
+
+function findItem(id) {
+  const num = Number(id);
+  return items.find((i) => i.id === num) || null;
+}
+
+app.get("/api/items", (req, res) => {
+  res.json(items);
+});
+
+app.post("/api/items", (req, res) => {
+  const title = typeof req.body?.title === "string" ? req.body.title.trim() : "";
+  if (title === "") {
+    return res.status(400).json({ error: "กรุณาใส่ชื่อรายการก่อนนะ" });
+  }
+  const item = { id: nextItemId, title, done: false };
+  nextItemId += 1;
+  items.unshift(item);
+  res.status(201).json(item);
+});
+
+app.put("/api/items/:id", (req, res) => {
+  const item = findItem(req.params.id);
+  if (!item) {
+    return res.status(404).json({ error: "ไม่พบรายการนี้" });
+  }
+  if (req.body?.title !== undefined) {
+    const title = typeof req.body.title === "string" ? req.body.title.trim() : "";
+    if (title === "") {
+      return res.status(400).json({ error: "กรุณาใส่ชื่อรายการก่อนนะ" });
+    }
+    item.title = title;
+  }
+  if (req.body?.done !== undefined) {
+    item.done = Boolean(req.body.done);
+  }
+  res.json(item);
+});
+
+app.delete("/api/items/:id", (req, res) => {
+  const num = Number(req.params.id);
+  const index = items.findIndex((i) => i.id === num);
+  if (index === -1) {
+    return res.status(404).json({ error: "ไม่พบรายการนี้" });
+  }
+  items.splice(index, 1);
+  res.status(204).end();
+});
+
 createServer(app).listen(8080);
 export default httpServerHandler({ port: 8080 });

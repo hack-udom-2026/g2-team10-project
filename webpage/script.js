@@ -13,6 +13,34 @@ navLinks.addEventListener("click", (event) => {
   }
 });
 
+const intro = document.getElementById("intro");
+const introEnter = document.getElementById("intro-enter");
+
+document.body.classList.add("intro-open");
+introEnter.focus();
+
+function onIntroKey(event) {
+  if (event.key === "Enter" || event.key === "Escape") closeIntro();
+}
+
+function closeIntro() {
+  if (intro.classList.contains("hide")) return;
+  intro.classList.add("hide");
+  document.body.classList.remove("intro-open");
+  document.removeEventListener("keydown", onIntroKey);
+  const heroReveals = document.querySelectorAll(".hero .reveal");
+  for (const el of heroReveals) el.classList.remove("visible");
+  requestAnimationFrame(() => {
+    requestAnimationFrame(() => {
+      for (const el of heroReveals) el.classList.add("visible");
+    });
+  });
+  setTimeout(() => intro.remove(), 950);
+}
+
+introEnter.addEventListener("click", closeIntro);
+document.addEventListener("keydown", onIntroKey);
+
 const reveals = document.querySelectorAll(".reveal");
 const observer = new IntersectionObserver((entries) => {
   for (const entry of entries) {
@@ -28,6 +56,7 @@ reveals.forEach((el) => observer.observe(el));
 const hero = document.querySelector(".hero");
 const nav = document.querySelector(".nav");
 const progressBar = document.querySelector(".scroll-progress");
+const toTop = document.getElementById("to-top");
 const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 let scrollPending = false;
 
@@ -36,6 +65,7 @@ function onScroll() {
   const max = document.documentElement.scrollHeight - window.innerHeight;
   progressBar.style.transform = "scaleX(" + (max > 0 ? Math.min(y / max, 1) : 0) + ")";
   nav.classList.toggle("scrolled", y > 40);
+  toTop.classList.toggle("show", y > 600);
   if (!reduceMotion) {
     hero.style.opacity = Math.max(1 - y / 700, 0).toFixed(2);
   }
@@ -51,6 +81,23 @@ window.addEventListener("scroll", () => {
 }, { passive: true });
 
 onScroll();
+
+toTop.addEventListener("click", () => {
+  window.scrollTo({ top: 0, behavior: reduceMotion ? "auto" : "smooth" });
+});
+
+const navAnchors = document.querySelectorAll(".nav-links a");
+const spy = new IntersectionObserver((entries) => {
+  for (const entry of entries) {
+    if (!entry.isIntersecting) continue;
+    const id = "#" + entry.target.id;
+    for (const a of navAnchors) {
+      a.classList.toggle("active", a.getAttribute("href") === id);
+    }
+  }
+}, { rootMargin: "-45% 0px -50% 0px" });
+
+document.querySelectorAll(".hero, main .section").forEach((el) => spy.observe(el));
 
 const greeting = document.getElementById("greeting");
 const hour = new Date().getHours();
@@ -1024,3 +1071,154 @@ communityForm.addEventListener("submit", async (event) => {
 });
 
 loadCommunity();
+
+const itemList = document.getElementById("item-list");
+const itemEmpty = document.getElementById("item-empty");
+const itemForm = document.getElementById("item-form");
+const itemInput = document.getElementById("item-input");
+
+function syncItemEmpty() {
+  const empty = itemList.children.length === 0;
+  itemEmpty.textContent = empty ? "ยังไม่มีรายการ ลองเพิ่มรายการดูแลใจของคุณด้านบนได้เลย" : "";
+  itemEmpty.style.display = empty ? "block" : "none";
+}
+
+function itemRow(item) {
+  const li = document.createElement("li");
+  li.className = "item-row" + (item.done ? " done" : "");
+
+  const check = document.createElement("button");
+  check.className = "item-check";
+  check.type = "button";
+  check.setAttribute("aria-label", "ทำภารกิจนี้สำเร็จแล้ว");
+  check.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 13l4 4 10-10"/></svg>';
+
+  const text = document.createElement("span");
+  text.className = "item-text";
+  text.textContent = item.title;
+
+  const actions = document.createElement("div");
+  actions.className = "item-actions";
+
+  const editBtn = document.createElement("button");
+  editBtn.className = "mini-btn";
+  editBtn.type = "button";
+  editBtn.textContent = "แก้ไข";
+
+  const deleteBtn = document.createElement("button");
+  deleteBtn.className = "mini-btn";
+  deleteBtn.type = "button";
+  deleteBtn.textContent = "ลบ";
+
+  async function toggleDone() {
+    try {
+      const res = await fetch("/api/items/" + item.id, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ done: !item.done }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        showToast(data.error || "บันทึกไม่สำเร็จ ลองอีกครั้งนะ");
+        return;
+      }
+      item.done = data.done;
+      li.classList.toggle("done", item.done);
+      showToast(item.done ? "เก่งมาก ทำภารกิจสำเร็จแล้ว" : "ยกเลิกสถานะสำเร็จแล้ว");
+    } catch (error) {
+      showToast("เชื่อมต่อไม่ได้ ลองอีกครั้งนะ");
+    }
+  }
+
+  check.addEventListener("click", toggleDone);
+  text.addEventListener("click", toggleDone);
+
+  editBtn.addEventListener("click", async () => {
+    const nextTitle = prompt("แก้ไขรายการนี้", item.title);
+    if (nextTitle === null) return;
+    const title = nextTitle.trim();
+    if (title === "") {
+      showToast("กรุณาใส่ชื่อรายการก่อนนะ");
+      return;
+    }
+    try {
+      const res = await fetch("/api/items/" + item.id, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ title }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        showToast(data.error || "แก้ไขไม่สำเร็จ ลองอีกครั้งนะ");
+        return;
+      }
+      item.title = data.title;
+      text.textContent = data.title;
+      showToast("แก้ไขรายการแล้ว");
+    } catch (error) {
+      showToast("เชื่อมต่อไม่ได้ ลองอีกครั้งนะ");
+    }
+  });
+
+  deleteBtn.addEventListener("click", async () => {
+    if (!confirm("ลบรายการนี้ออกไหม")) return;
+    try {
+      const res = await fetch("/api/items/" + item.id, { method: "DELETE" });
+      if (!res.ok) {
+        showToast("ลบไม่สำเร็จ ลองอีกครั้งนะ");
+        return;
+      }
+      li.remove();
+      syncItemEmpty();
+      showToast("ลบรายการแล้ว");
+    } catch (error) {
+      showToast("เชื่อมต่อไม่ได้ ลองอีกครั้งนะ");
+    }
+  });
+
+  actions.append(editBtn, deleteBtn);
+  li.append(check, text, actions);
+  return li;
+}
+
+itemForm.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const title = itemInput.value.trim();
+  if (title === "") return;
+  try {
+    const res = await fetch("/api/items", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ title }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      showToast(data.error || "เพิ่มไม่สำเร็จ ลองอีกครั้งนะ");
+      return;
+    }
+    itemInput.value = "";
+    itemList.prepend(itemRow(data));
+    syncItemEmpty();
+    showToast("เพิ่มรายการแล้ว");
+  } catch (error) {
+    showToast("เชื่อมต่อไม่ได้ ลองอีกครั้งนะ");
+  }
+});
+
+async function loadItems() {
+  try {
+    const res = await fetch("/api/items");
+    if (!res.ok) throw new Error();
+    const items = await res.json();
+    itemList.innerHTML = "";
+    for (const item of items) {
+      itemList.append(itemRow(item));
+    }
+    syncItemEmpty();
+  } catch (error) {
+    itemEmpty.textContent = "โหลดรายการไม่ได้ ลองรีเฟรชหน้าใหม่อีกครั้ง";
+    itemEmpty.style.display = "block";
+  }
+}
+
+loadItems();
