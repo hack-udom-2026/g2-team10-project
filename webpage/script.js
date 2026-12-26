@@ -1,3 +1,7 @@
+if ("scrollRestoration" in history) history.scrollRestoration = "manual";
+window.scrollTo(0, 0);
+if (location.hash) history.replaceState(null, "", location.pathname + location.search);
+
 const navToggle = document.getElementById("nav-toggle");
 const navLinks = document.getElementById("nav-links");
 
@@ -172,11 +176,10 @@ const loginName = document.getElementById("login-name");
 const loginError = document.getElementById("login-error");
 const loginClose = document.getElementById("login-close");
 const loginLater = document.getElementById("login-later");
-const protectedFieldSelector = "#feelings textarea, #vent textarea, #relax .item-form input, #community textarea, #community .reply-form input";
+const protectedFieldSelector = "#feelings textarea, #relax .item-form input, #community textarea, #community .reply-form input";
 const protectedClickSelector = [
   "#feeling-save",
   "#feeling-list .mini-btn",
-  "#vent form button",
   "#relax .item-form button",
   "#item-list .item-check",
   "#item-list .item-text",
@@ -184,7 +187,7 @@ const protectedClickSelector = [
   "#community form button",
   "#community-list .mini-btn",
 ].join(", ");
-const protectedFormSelector = "#vent form, #relax .item-form, #community form";
+const protectedFormSelector = "#relax .item-form, #community form";
 
 let currentUser = "";
 try {
@@ -280,6 +283,8 @@ accountBtn.addEventListener("click", () => {
   } catch (error) {}
   syncFieldLocks();
   syncAccountUI();
+  feelings = [];
+  renderFeelings();
   showToast("ออกจากระบบแล้ว");
 });
 
@@ -299,6 +304,7 @@ loginForm.addEventListener("submit", (event) => {
   closeLogin();
   syncFieldLocks();
   syncAccountUI();
+  loadFeelings();
   showToast("เข้าสู่ระบบแล้ว ยินดีต้อนรับ " + name);
   loginName.value = "";
   if (focusTarget && document.contains(focusTarget)) {
@@ -317,22 +323,6 @@ document.addEventListener("keydown", (event) => {
 
 syncFieldLocks();
 syncAccountUI();
-
-async function shareQuote(text, author) {
-  const shareText = text + "\n" + author + "\n\nจาก HopeHub – Your Safe Space";
-  if (navigator.share) {
-    try {
-      await navigator.share({ text: shareText });
-      return;
-    } catch (error) {}
-  }
-  try {
-    await navigator.clipboard.writeText(shareText);
-    showToast("คัดลอกข้อความแล้ว ส่งต่อให้เพื่อนได้เลย");
-  } catch (error) {
-    showToast("คัดลอกไม่สำเร็จ ลองอีกครั้งนะ");
-  }
-}
 
 const dailyText = document.getElementById("daily-text");
 const dailyAuthor = document.getElementById("daily-author");
@@ -367,7 +357,6 @@ const motivateText = document.getElementById("motivate-text");
 const motivateAuthor = document.getElementById("motivate-author");
 const motivateRandom = document.getElementById("motivate-random");
 const motivateSave = document.getElementById("motivate-save");
-const motivateShare = document.getElementById("motivate-share");
 const savedList = document.getElementById("saved-list");
 const savedEmpty = document.getElementById("saved-empty");
 const savedCount = document.getElementById("saved-count");
@@ -415,23 +404,24 @@ function renderSaved() {
     const actions = document.createElement("div");
     actions.className = "saved-item-actions";
 
-    const shareBtn = document.createElement("button");
-    shareBtn.className = "mini-btn";
-    shareBtn.type = "button";
-    shareBtn.textContent = "แชร์";
-    shareBtn.addEventListener("click", () => shareQuote(item.text, item.author));
-
     const removeBtn = document.createElement("button");
     removeBtn.className = "mini-btn";
     removeBtn.type = "button";
     removeBtn.textContent = "ลบ";
-    removeBtn.addEventListener("click", () => {
-      saved = saved.filter((s) => s.text !== item.text);
-      renderSaved();
-      updateSaveBtn();
+    removeBtn.addEventListener("click", async () => {
+      try {
+        const res = await fetch("/api/saved-quotes/" + item.id, { method: "DELETE" });
+        if (!res.ok) throw new Error();
+        saved = saved.filter((s) => s.id !== item.id);
+        renderSaved();
+        updateSaveBtn();
+        showToast("ลบข้อความนี้ออกจากรายการบันทึกแล้ว");
+      } catch (error) {
+        showToast("เชื่อมต่อไม่ได้ ลองอีกครั้งนะ");
+      }
     });
 
-    actions.append(shareBtn, removeBtn);
+    actions.append(removeBtn);
     li.append(textEl, authorEl, actions);
     savedList.append(li);
   }
@@ -445,26 +435,56 @@ motivateRandom.addEventListener("click", () => {
   setMotivateQuote(next);
 });
 
-motivateSave.addEventListener("click", () => {
+motivateSave.addEventListener("click", async () => {
   const q = quotes[motivateIndex];
-  if (isSaved(q.text)) {
-    saved = saved.filter((item) => item.text !== q.text);
-    showToast("ลบข้อความนี้ออกจากรายการบันทึกแล้ว");
-  } else {
-    saved.push({ text: q.text, author: q.author });
-    showToast("บันทึกข้อความแล้ว ดูได้ที่ 'ข้อความที่บันทึกไว้'");
+  motivateSave.disabled = true;
+  try {
+    if (isSaved(q.text)) {
+      const existing = saved.find((item) => item.text === q.text);
+      const res = await fetch("/api/saved-quotes/" + existing.id, { method: "DELETE" });
+      if (!res.ok) throw new Error();
+      saved = saved.filter((item) => item.text !== q.text);
+      showToast("ลบข้อความนี้ออกจากรายการบันทึกแล้ว");
+    } else {
+      const res = await fetch("/api/saved-quotes", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ text: q.text, author: q.author }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        showToast(data.error || "บันทึกไม่สำเร็จ ลองอีกครั้งนะ");
+        return;
+      }
+      if (!isSaved(data.text)) {
+        saved.push({ id: data.id, text: data.text, author: data.author });
+      }
+      showToast("บันทึกข้อความแล้ว ดูได้ที่ 'ข้อความที่บันทึกไว้'");
+    }
+    renderSaved();
+    updateSaveBtn();
+  } catch (error) {
+    showToast("เชื่อมต่อไม่ได้ ลองอีกครั้งนะ");
+  } finally {
+    motivateSave.disabled = false;
   }
-  renderSaved();
-  updateSaveBtn();
 });
 
-motivateShare.addEventListener("click", () => {
-  const q = quotes[motivateIndex];
-  shareQuote(q.text, q.author);
-});
+async function loadSaved() {
+  try {
+    const res = await fetch("/api/saved-quotes");
+    if (!res.ok) throw new Error();
+    saved = await res.json();
+    renderSaved();
+    updateSaveBtn();
+  } catch (error) {
+    renderSaved();
+    showToast("โหลดข้อความที่บันทึกไว้ไม่ได้");
+  }
+}
 
 setMotivateQuote(motivateIndex);
-renderSaved();
+loadSaved();
 
 const moodNames = {
   happy: "มีความสุข",
@@ -497,11 +517,18 @@ moodPicker.addEventListener("click", (event) => {
   }
 });
 
+function formatFeelingTime(value) {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return "";
+  return date.toLocaleDateString("th-TH", { day: "numeric", month: "short", year: "numeric" })
+    + " · " + date.toLocaleTimeString("th-TH", { hour: "2-digit", minute: "2-digit" });
+}
+
 function renderFeelings() {
   feelingCount.textContent = feelings.length > 0 ? "· " + feelings.length + " ครั้ง" : "";
   feelingList.innerHTML = "";
   feelingEmpty.style.display = feelings.length === 0 ? "block" : "none";
-  feelings.forEach((item, index) => {
+  for (const item of feelings) {
     const li = document.createElement("li");
     li.className = "saved-item";
 
@@ -514,7 +541,7 @@ function renderFeelings() {
 
     const timeEl = document.createElement("span");
     timeEl.className = "feeling-time";
-    timeEl.textContent = item.time;
+    timeEl.textContent = formatFeelingTime(item.created_at);
 
     top.append(tag, timeEl);
     li.append(top);
@@ -532,34 +559,75 @@ function renderFeelings() {
     removeBtn.className = "mini-btn";
     removeBtn.type = "button";
     removeBtn.textContent = "ลบ";
-    removeBtn.addEventListener("click", () => {
-      feelings.splice(index, 1);
-      renderFeelings();
-      showToast("ลบบันทึกแล้ว");
+    removeBtn.addEventListener("click", async () => {
+      try {
+        const res = await fetch(
+          "/api/feelings/" + item.id + "?user=" + encodeURIComponent(currentUser),
+          { method: "DELETE" }
+        );
+        if (!res.ok) throw new Error();
+        feelings = feelings.filter((entry) => entry.id !== item.id);
+        renderFeelings();
+        showToast("ลบบันทึกแล้ว");
+      } catch (error) {
+        showToast("เชื่อมต่อไม่ได้ ลองอีกครั้งนะ");
+      }
     });
     actions.append(removeBtn);
     li.append(actions);
 
     feelingList.append(li);
-  });
+  }
 }
 
-feelingSaveBtn.addEventListener("click", () => {
+async function loadFeelings() {
+  if (!currentUser) {
+    feelings = [];
+    renderFeelings();
+    return;
+  }
+  try {
+    const res = await fetch("/api/feelings?user=" + encodeURIComponent(currentUser));
+    if (!res.ok) throw new Error();
+    feelings = await res.json();
+    renderFeelings();
+  } catch (error) {
+    feelings = [];
+    renderFeelings();
+    showToast("โหลดบันทึกความรู้สึกไม่ได้");
+  }
+}
+
+feelingSaveBtn.addEventListener("click", async () => {
   if (!selectedMood) {
     showToast("เลือกอารมณ์ของคุณก่อนนะ");
     return;
   }
   const note = feelingInput.value.trim();
-  const now = new Date();
-  const time = now.toLocaleDateString("th-TH", { day: "numeric", month: "short", year: "numeric" })
-    + " · " + now.toLocaleTimeString("th-TH", { hour: "2-digit", minute: "2-digit" });
-  feelings.unshift({ mood: selectedMood, note, time });
-  feelingInput.value = "";
-  renderFeelings();
-  showToast("บันทึกความรู้สึกแล้ว");
+  feelingSaveBtn.disabled = true;
+  try {
+    const res = await fetch("/api/feelings", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ user: currentUser, mood: selectedMood, note }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      showToast(data.error || "บันทึกไม่สำเร็จ ลองอีกครั้งนะ");
+      return;
+    }
+    feelings.unshift(data);
+    feelingInput.value = "";
+    renderFeelings();
+    showToast("บันทึกความรู้สึกแล้ว");
+  } catch (error) {
+    showToast("เชื่อมต่อไม่ได้ ลองอีกครั้งนะ");
+  } finally {
+    feelingSaveBtn.disabled = false;
+  }
 });
 
-renderFeelings();
+loadFeelings();
 
 const starsBox = document.getElementById("stars");
 
@@ -663,68 +731,6 @@ createBreathTrainer({
   startLabel: "เริ่มหายใจ",
   stopLabel: "หยุดพัก",
 });
-
-const chatBox = document.getElementById("chat");
-const form = document.getElementById("chat-form");
-const input = document.getElementById("chat-input");
-
-const namePool = ["น้องแมว", "กระต่ายน้อย", "ต้นไม้เล็ก ๆ", "ดาวดวงน้อย", "เมฆก้อนเล็ก", "น้องหมา"];
-const myName = namePool[Math.floor(Math.random() * namePool.length)] + " (คุณ)";
-
-let messages = [
-  { name: "เมฆก้อนเล็ก", mine: false, time: "14:02", hugs: 3, text: "วันนี้เหนื่อยมากเลย แต่ได้มานั่งระบายตรงนี้ก็สบายใจขึ้นบ้าง" },
-  { name: "ต้นไม้เล็ก ๆ", mine: false, time: "14:05", hugs: 5, text: "สู้ ๆ นะ เราเข้าใจความรู้สึกนั้นดี" },
-];
-
-function timeNow() {
-  return new Date().toLocaleTimeString("th-TH", { hour: "2-digit", minute: "2-digit" });
-}
-
-function render() {
-  chatBox.innerHTML = "";
-  for (const message of messages) {
-    const bubble = document.createElement("div");
-    bubble.className = "message" + (message.mine ? " mine" : "");
-
-    const top = document.createElement("div");
-    top.className = "message-top";
-    const nameEl = document.createElement("span");
-    nameEl.className = "name";
-    nameEl.textContent = message.name;
-    const timeEl = document.createElement("span");
-    timeEl.className = "time";
-    timeEl.textContent = message.time;
-    top.append(nameEl, timeEl);
-
-    const textEl = document.createElement("p");
-    textEl.className = "text";
-    textEl.textContent = message.text;
-
-    const hug = document.createElement("button");
-    hug.className = "hug";
-    hug.type = "button";
-    hug.textContent = "กอดให้กำลังใจ " + message.hugs;
-    hug.addEventListener("click", () => {
-      message.hugs = message.hugs + 1;
-      hug.textContent = "กอดให้กำลังใจ " + message.hugs;
-    });
-
-    bubble.append(top, textEl, hug);
-    chatBox.append(bubble);
-  }
-  chatBox.scrollTop = chatBox.scrollHeight;
-}
-
-form.addEventListener("submit", (event) => {
-  event.preventDefault();
-  const text = input.value.trim();
-  if (text === "") return;
-  messages.push({ name: myName, mine: true, time: timeNow(), hugs: 0, text });
-  input.value = "";
-  render();
-});
-
-render();
 
 let audioCtx = null;
 let noiseBuffer = null;

@@ -282,6 +282,132 @@ app.delete("/api/messages/:id", async (req, res) => {
   res.status(204).end();
 });
 
+let savedQuotesTableReady = null;
+
+function ensureSavedQuotesTable() {
+  if (!savedQuotesTableReady) {
+    savedQuotesTableReady = env.DB.prepare(
+      "CREATE TABLE IF NOT EXISTS saved_quotes (id INTEGER PRIMARY KEY AUTOINCREMENT, text TEXT NOT NULL UNIQUE, author TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)"
+    ).run().catch((error) => {
+      savedQuotesTableReady = null;
+      throw error;
+    });
+  }
+  return savedQuotesTableReady;
+}
+
+function savedQuoteFromRow(row) {
+  return { id: row.id, text: row.text, author: row.author };
+}
+
+app.get("/api/saved-quotes", async (req, res) => {
+  await ensureSavedQuotesTable();
+  const { results } = await env.DB.prepare("SELECT id, text, author FROM saved_quotes ORDER BY id ASC").all();
+  res.json(results.map(savedQuoteFromRow));
+});
+
+app.post("/api/saved-quotes", async (req, res) => {
+  const text = typeof req.body?.text === "string" ? req.body.text.trim() : "";
+  const author = typeof req.body?.author === "string" ? req.body.author.trim() : "";
+  if (text === "") {
+    return res.status(400).json({ error: "ไม่พบข้อความที่จะบันทึก" });
+  }
+  await ensureSavedQuotesTable();
+  const row = await env.DB.prepare(
+    "INSERT INTO saved_quotes (text, author) VALUES (?, ?) ON CONFLICT(text) DO NOTHING RETURNING id, text, author"
+  )
+    .bind(text, author)
+    .first();
+  if (!row) {
+    const existing = await env.DB.prepare("SELECT id, text, author FROM saved_quotes WHERE text = ?").bind(text).first();
+    return res.json(savedQuoteFromRow(existing));
+  }
+  res.status(201).json(savedQuoteFromRow(row));
+});
+
+app.delete("/api/saved-quotes/:id", async (req, res) => {
+  await ensureSavedQuotesTable();
+  const id = Number(req.params.id);
+  const row = Number.isInteger(id)
+    ? await env.DB.prepare("DELETE FROM saved_quotes WHERE id = ? RETURNING id").bind(id).first()
+    : null;
+  if (!row) {
+    return res.status(404).json({ error: "ไม่พบข้อความที่บันทึกไว้" });
+  }
+  res.status(204).end();
+});
+
+let feelingsTableReady = null;
+
+function ensureFeelingsTable() {
+  if (!feelingsTableReady) {
+    feelingsTableReady = env.DB.prepare(
+      `CREATE TABLE IF NOT EXISTS feelings (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        user_name TEXT NOT NULL DEFAULT '',
+        mood TEXT NOT NULL,
+        note TEXT NOT NULL DEFAULT '',
+        created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+      )`
+    ).run().catch((error) => {
+      feelingsTableReady = null;
+      throw error;
+    });
+  }
+  return feelingsTableReady;
+}
+
+const allowedMoods = ["happy", "sad", "stressed", "tired", "discouraged"];
+
+function feelingFromRow(row) {
+  return { id: row.id, mood: row.mood, note: row.note, created_at: row.created_at };
+}
+
+app.get("/api/feelings", async (req, res) => {
+  await ensureFeelingsTable();
+  const user = typeof req.query.user === "string" ? req.query.user.trim() : "";
+  const query = user
+    ? env.DB.prepare("SELECT id, mood, note, created_at FROM feelings WHERE user_name = ? ORDER BY id DESC").bind(user)
+    : env.DB.prepare("SELECT id, mood, note, created_at FROM feelings ORDER BY id DESC");
+  const { results } = await query.all();
+  res.json(results.map(feelingFromRow));
+});
+
+app.post("/api/feelings", async (req, res) => {
+  const mood = typeof req.body?.mood === "string" ? req.body.mood.trim() : "";
+  if (!allowedMoods.includes(mood)) {
+    return res.status(400).json({ error: "กรุณาเลือกอารมณ์ก่อนนะ" });
+  }
+  const note = typeof req.body?.note === "string" ? req.body.note.trim() : "";
+  if (note.length > 500) {
+    return res.status(400).json({ error: "ข้อความยาวเกิน 500 ตัวอักษร ลองสั้นลงหน่อยนะ" });
+  }
+  const user = typeof req.body?.user === "string" ? req.body.user.trim() : "";
+  await ensureFeelingsTable();
+  const row = await env.DB.prepare(
+    "INSERT INTO feelings (user_name, mood, note, created_at) VALUES (?, ?, ?, ?) RETURNING id, mood, note, created_at"
+  )
+    .bind(user, mood, note, new Date().toISOString())
+    .first();
+  res.status(201).json(feelingFromRow(row));
+});
+
+app.delete("/api/feelings/:id", async (req, res) => {
+  await ensureFeelingsTable();
+  const id = Number(req.params.id);
+  const user = typeof req.query.user === "string" ? req.query.user.trim() : "";
+  let row = null;
+  if (Number.isInteger(id)) {
+    row = user
+      ? await env.DB.prepare("DELETE FROM feelings WHERE id = ? AND user_name = ? RETURNING id").bind(id, user).first()
+      : await env.DB.prepare("DELETE FROM feelings WHERE id = ? RETURNING id").bind(id).first();
+  }
+  if (!row) {
+    return res.status(404).json({ error: "ไม่พบบันทึกความรู้สึกนี้" });
+  }
+  res.status(204).end();
+});
+
 let itemsTableReady = null;
 
 function ensureItemsTable() {
