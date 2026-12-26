@@ -423,44 +423,92 @@ for (let i = 0; i < 130; i++) {
   starsBox.append(star);
 }
 
-const breathBtn = document.getElementById("breath-btn");
-const breathCircle = document.getElementById("breath-circle");
-const breathText = document.getElementById("breath-text");
-let breathing = false;
-let breathTimers = [];
+function createBreathTrainer({ stage, circle, text, count, progress, button, phases, idleText, startLabel, stopLabel }) {
+  let running = false;
+  let frame = null;
+  let phaseIndex = -1;
+  let startTime = 0;
+  const total = phases.reduce((sum, phase) => sum + phase.duration, 0);
 
-function stopBreath() {
-  breathing = false;
-  breathTimers.forEach(clearTimeout);
-  breathTimers = [];
-  breathCircle.classList.remove("grow");
-  breathText.textContent = "พร้อมเมื่อไหร่ก็เริ่มได้";
-  breathBtn.textContent = "เริ่มหายใจ";
-}
-
-function breathCycle() {
-  breathCircle.classList.add("grow");
-  breathText.textContent = "หายใจเข้า...";
-  breathTimers.push(setTimeout(() => {
-    breathText.textContent = "กลั้นไว้...";
-  }, 4000));
-  breathTimers.push(setTimeout(() => {
-    breathCircle.classList.remove("grow");
-    breathText.textContent = "หายใจออก...";
-  }, 8000));
-  breathTimers.push(setTimeout(() => {
-    if (breathing) breathCycle();
-  }, 12000));
-}
-
-breathBtn.addEventListener("click", () => {
-  if (breathing) {
-    stopBreath();
-    return;
+  function drawRing(value) {
+    progress.style.strokeDashoffset = String(100 - value * 100);
+    progress.style.opacity = value > 0.005 ? "1" : "0";
   }
-  breathing = true;
-  breathBtn.textContent = "หยุดพัก";
-  breathCycle();
+
+  function applyPhase(index) {
+    phaseIndex = index;
+    const phase = phases[index];
+    stage.dataset.phase = phase.kind;
+    text.textContent = phase.label;
+    circle.style.transitionDuration = phase.duration / 1000 + "s";
+    circle.classList.toggle("grow", phase.kind !== "exhale");
+  }
+
+  function stop() {
+    running = false;
+    if (frame !== null) cancelAnimationFrame(frame);
+    frame = null;
+    phaseIndex = -1;
+    stage.dataset.phase = "idle";
+    circle.classList.remove("grow");
+    circle.style.transitionDuration = "0.8s";
+    text.textContent = idleText;
+    count.textContent = "";
+    drawRing(0);
+    button.textContent = startLabel;
+  }
+
+  function tick(now) {
+    if (!running) return;
+    const cycleTime = (now - startTime) % total;
+    let offset = 0;
+    let index = phases.length - 1;
+    for (let i = 0; i < phases.length; i++) {
+      if (cycleTime < offset + phases[i].duration) {
+        index = i;
+        break;
+      }
+      offset += phases[i].duration;
+    }
+    const phase = phases[index];
+    const local = cycleTime - offset;
+    if (index !== phaseIndex) applyPhase(index);
+    count.textContent = String(Math.max(1, Math.ceil((phase.duration - local) / 1000)));
+    const part = Math.min(local / phase.duration, 1);
+    if (phase.kind === "inhale") drawRing(part);
+    else if (phase.kind === "hold") drawRing(1);
+    else drawRing(1 - part);
+    frame = requestAnimationFrame(tick);
+  }
+
+  button.addEventListener("click", () => {
+    if (running) {
+      stop();
+      return;
+    }
+    stop();
+    running = true;
+    button.textContent = stopLabel;
+    startTime = performance.now();
+    frame = requestAnimationFrame(tick);
+  });
+}
+
+createBreathTrainer({
+  stage: document.getElementById("breath-stage"),
+  circle: document.getElementById("breath-circle"),
+  text: document.getElementById("breath-text"),
+  count: document.getElementById("breath-count"),
+  progress: document.getElementById("breath-progress"),
+  button: document.getElementById("breath-btn"),
+  phases: [
+    { kind: "inhale", label: "หายใจเข้า...", duration: 4000 },
+    { kind: "hold", label: "กลั้นไว้...", duration: 4000 },
+    { kind: "exhale", label: "หายใจออก...", duration: 4000 },
+  ],
+  idleText: "พร้อมเมื่อไหร่ก็เริ่มได้",
+  startLabel: "เริ่มหายใจ",
+  stopLabel: "หยุดพัก",
 });
 
 const chatBox = document.getElementById("chat");
@@ -839,47 +887,21 @@ musicVolumeInput.addEventListener("input", () => {
   if (musicGainNode) musicGainNode.gain.value = musicVol;
 });
 
-const relaxBreathBtn = document.getElementById("relax-breath-btn");
-const relaxBreathCircle = document.getElementById("relax-breath-circle");
-const relaxBreathText = document.getElementById("relax-breath-text");
-let relaxBreathing = false;
-let relaxBreathTimers = [];
-
-function relaxBreathStop() {
-  relaxBreathing = false;
-  relaxBreathTimers.forEach(clearTimeout);
-  relaxBreathTimers = [];
-  relaxBreathCircle.style.transition = "transform 1.2s ease, box-shadow 1.2s ease";
-  relaxBreathCircle.classList.remove("grow");
-  relaxBreathText.textContent = "พร้อมเมื่อไหร่ก็เริ่มได้";
-  relaxBreathBtn.textContent = "เริ่มฝึกหายใจ";
-}
-
-function relaxBreathCycle() {
-  relaxBreathCircle.style.transition = "transform 4s cubic-bezier(0.4, 0, 0.2, 1), box-shadow 4s ease";
-  relaxBreathCircle.classList.add("grow");
-  relaxBreathText.textContent = "สูดเข้า... (4)";
-  relaxBreathTimers.push(setTimeout(() => {
-    relaxBreathText.textContent = "กลั้นไว้... (7)";
-  }, 4000));
-  relaxBreathTimers.push(setTimeout(() => {
-    relaxBreathCircle.style.transition = "transform 8s cubic-bezier(0.4, 0, 0.2, 1), box-shadow 8s ease";
-    relaxBreathCircle.classList.remove("grow");
-    relaxBreathText.textContent = "พ่นออกช้า ๆ... (8)";
-  }, 11000));
-  relaxBreathTimers.push(setTimeout(() => {
-    if (relaxBreathing) relaxBreathCycle();
-  }, 19000));
-}
-
-relaxBreathBtn.addEventListener("click", () => {
-  if (relaxBreathing) {
-    relaxBreathStop();
-    return;
-  }
-  relaxBreathing = true;
-  relaxBreathBtn.textContent = "หยุดพัก";
-  relaxBreathCycle();
+createBreathTrainer({
+  stage: document.getElementById("relax-breath-stage"),
+  circle: document.getElementById("relax-breath-circle"),
+  text: document.getElementById("relax-breath-text"),
+  count: document.getElementById("relax-breath-count"),
+  progress: document.getElementById("relax-breath-progress"),
+  button: document.getElementById("relax-breath-btn"),
+  phases: [
+    { kind: "inhale", label: "สูดเข้า...", duration: 4000 },
+    { kind: "hold", label: "กลั้นไว้...", duration: 7000 },
+    { kind: "exhale", label: "พ่นออกช้า ๆ...", duration: 8000 },
+  ],
+  idleText: "พร้อมเมื่อไหร่ก็เริ่มได้",
+  startLabel: "เริ่มฝึกหายใจ",
+  stopLabel: "หยุดพัก",
 });
 
 const calmMessages = [

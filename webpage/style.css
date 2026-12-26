@@ -835,16 +835,83 @@ body {
 .breath-ring {
   display: grid;
   place-items: center;
-  min-height: 280px;
+}
+
+.breath-stage {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: min(320px, 78vw);
+  aspect-ratio: 1;
+  color: #c3cdff;
+  transition: color 0.5s ease;
+}
+
+.breath-stage[data-phase="inhale"] {
+  color: #c3cdff;
+}
+
+.breath-stage[data-phase="hold"] {
+  color: #ffffff;
+}
+
+.breath-stage[data-phase="exhale"] {
+  color: #9fb2c8;
+}
+
+.breath-progress-svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  transform: rotate(-90deg);
+  overflow: visible;
+  pointer-events: none;
+}
+
+.breath-track {
+  fill: none;
+  stroke: rgba(255, 255, 255, 0.09);
+  stroke-width: 5;
+}
+
+.breath-progress-line {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 5;
+  stroke-linecap: round;
+  stroke-dasharray: 100;
+  stroke-dashoffset: 100;
+  opacity: 0;
+  filter: drop-shadow(0 0 7px rgba(195, 205, 255, 0.55));
+  transition: opacity 0.25s ease, stroke 0.5s ease;
+}
+
+.breath-stage[data-phase="hold"] .breath-progress-line {
+  animation: breath-hold-pulse 1.4s ease-in-out infinite;
+}
+
+@keyframes breath-hold-pulse {
+  0%, 100% {
+    filter: drop-shadow(0 0 6px rgba(255, 255, 255, 0.45));
+  }
+  50% {
+    filter: drop-shadow(0 0 14px rgba(195, 205, 255, 0.85));
+  }
 }
 
 .breath-circle {
-  display: grid;
-  place-items: center;
-  width: 210px;
-  height: 210px;
-  padding: 20px;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  width: 58%;
+  aspect-ratio: 1;
+  padding: 14px;
   border-radius: 50%;
+  color: var(--text);
   background: radial-gradient(circle at 35% 30%, rgba(255, 255, 255, 0.22), rgba(255, 255, 255, 0.04) 55%);
   border: 1px solid rgba(255, 255, 255, 0.28);
   box-shadow: 0 0 60px rgba(255, 255, 255, 0.08), inset 0 0 40px rgba(255, 255, 255, 0.06);
@@ -853,15 +920,29 @@ body {
 }
 
 .breath-circle.grow {
-  transform: scale(1.42);
+  transform: scale(1.34);
   box-shadow: 0 0 100px rgba(255, 255, 255, 0.16), inset 0 0 50px rgba(255, 255, 255, 0.1);
 }
 
-#breath-text {
-  font-size: 16px;
+.breath-phase {
+  font-size: 15px;
   font-weight: 700;
-  color: var(--text);
+  line-height: 1.5;
+  text-align: center;
   text-shadow: 0 2px 12px rgba(0, 0, 0, 0.6);
+}
+
+.breath-count {
+  font-size: 30px;
+  font-weight: 700;
+  line-height: 1.1;
+  color: var(--accent);
+  font-variant-numeric: tabular-nums;
+  text-shadow: 0 0 18px rgba(195, 205, 255, 0.45);
+}
+
+.breath-count:empty {
+  display: none;
 }
 
 .breathe-card .btn {
@@ -1157,13 +1238,8 @@ textarea:focus {
     justify-content: center;
   }
 
-  .breath-ring {
-    min-height: 250px;
-  }
-
-  .breath-circle {
-    width: 190px;
-    height: 190px;
+  .breath-stage {
+    width: min(280px, 78vw);
   }
 }
 
@@ -1208,8 +1284,13 @@ textarea:focus {
   .btn::after,
   .nav-links a,
   .mood-btn,
-  .breath-circle {
+  .breath-circle,
+  .breath-progress-line {
     transition: none;
+  }
+
+  .breath-stage[data-phase="hold"] .breath-progress-line {
+    animation: none;
   }
 }
 
@@ -1249,9 +1330,20 @@ textarea:focus {
   margin: 26px 0 6px;
 }
 
+.relax-breath-stage {
+  width: min(240px, 72vw);
+}
+
 .relax-breath-circle {
-  width: 168px;
-  height: 168px;
+  padding: 12px;
+}
+
+.relax-breath-circle .breath-phase {
+  font-size: 13.5px;
+}
+
+.relax-breath-circle .breath-count {
+  font-size: 26px;
 }
 
 .sound-grid {
