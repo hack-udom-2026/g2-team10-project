@@ -954,6 +954,28 @@ function timeThai(iso) {
   return new Date(iso).toLocaleString("th-TH", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
 }
 
+function communityReply(reply) {
+  const li = document.createElement("li");
+  li.className = "reply-item";
+
+  const top = document.createElement("div");
+  top.className = "feeling-top";
+  const nameEl = document.createElement("span");
+  nameEl.className = "mood-tag";
+  nameEl.textContent = reply.name;
+  const timeEl = document.createElement("span");
+  timeEl.className = "feeling-time";
+  timeEl.textContent = timeThai(reply.time);
+  top.append(nameEl, timeEl);
+
+  const textEl = document.createElement("p");
+  textEl.className = "reply-text";
+  textEl.textContent = reply.text;
+
+  li.append(top, textEl);
+  return li;
+}
+
 function communityItem(msg) {
   const li = document.createElement("li");
   li.className = "community-item";
@@ -983,23 +1005,98 @@ function communityItem(msg) {
   textEl.textContent = msg.text;
   li.append(textEl);
 
+  let replyCount = (msg.replies || []).length;
+
+  const replyList = document.createElement("ul");
+  replyList.className = "reply-list";
+  replyList.hidden = replyCount === 0;
+  for (const reply of msg.replies || []) {
+    replyList.append(communityReply(reply));
+  }
+  li.append(replyList);
+
+  const replyForm = document.createElement("form");
+  replyForm.className = "reply-form";
+  replyForm.hidden = true;
+
+  const replyInput = document.createElement("input");
+  replyInput.type = "text";
+  replyInput.maxLength = 500;
+  replyInput.placeholder = "เขียนตอบกลับให้กำลังใจ...";
+  replyInput.required = true;
+
+  const replySend = document.createElement("button");
+  replySend.className = "btn btn-primary";
+  replySend.type = "submit";
+  replySend.textContent = "ส่ง";
+
+  replyForm.append(replyInput, replySend);
+  li.append(replyForm);
+
   const actions = document.createElement("div");
   actions.className = "saved-item-actions";
 
+  const replyBtn = document.createElement("button");
+  replyBtn.className = "mini-btn";
+  replyBtn.type = "button";
+  replyBtn.textContent = replyCount > 0 ? "ตอบกลับ (" + replyCount + ")" : "ตอบกลับ";
+  replyBtn.addEventListener("click", () => {
+    replyForm.hidden = !replyForm.hidden;
+    if (!replyForm.hidden) {
+      replyList.hidden = false;
+      replyInput.focus();
+    }
+  });
+
+  replyForm.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const text = replyInput.value.trim();
+    if (text === "") return;
+    try {
+      const res = await fetch("/api/messages/" + msg.id + "/reply", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ text }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        showToast(data.error || "ส่งไม่สำเร็จ ลองอีกครั้งนะ");
+        return;
+      }
+      replyInput.value = "";
+      replyList.hidden = false;
+      replyList.append(communityReply(data));
+      replyCount += 1;
+      replyBtn.textContent = "ตอบกลับ (" + replyCount + ")";
+      showToast("ตอบกลับแล้ว ขอบคุณที่ให้กำลังใจกัน");
+    } catch (error) {
+      showToast("เชื่อมต่อไม่ได้ ลองอีกครั้งนะ");
+    }
+  });
+
   const heartBtn = document.createElement("button");
-  heartBtn.className = "mini-btn heart-btn";
+  heartBtn.className = "mini-btn heart-btn" + (msg.hearted ? " hearted" : "");
   heartBtn.type = "button";
   heartBtn.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"/></svg>';
   const heartCount = document.createElement("span");
   heartCount.textContent = msg.hearts;
   heartBtn.append(heartCount);
+  let heartBusy = false;
   heartBtn.addEventListener("click", async () => {
+    if (heartBusy) return;
+    heartBusy = true;
     try {
       const res = await fetch("/api/messages/" + msg.id + "/heart", { method: "POST" });
       if (!res.ok) return;
       const data = await res.json();
       heartCount.textContent = data.hearts;
-    } catch (error) {}
+      heartBtn.classList.toggle("hearted", data.hearted);
+      showToast(data.hearted ? "ส่งหัวใจให้กำลังใจแล้ว" : "ยกเลิกหัวใจแล้ว");
+    } catch (error) {
+      showToast("เชื่อมต่อไม่ได้ ลองอีกครั้งนะ");
+    } finally {
+      heartBusy = false;
+    }
   });
 
   const reportBtn = document.createElement("button");
@@ -1022,7 +1119,30 @@ function communityItem(msg) {
     } catch (error) {}
   });
 
-  actions.append(heartBtn, reportBtn);
+  const deleteBtn = document.createElement("button");
+  deleteBtn.className = "mini-btn";
+  deleteBtn.type = "button";
+  deleteBtn.textContent = "ลบ";
+  deleteBtn.addEventListener("click", async () => {
+    if (!confirm("ลบข้อความนี้ออกไหม")) return;
+    try {
+      const res = await fetch("/api/messages/" + msg.id, { method: "DELETE" });
+      if (!res.ok) {
+        showToast("ลบไม่สำเร็จ ลองอีกครั้งนะ");
+        return;
+      }
+      li.remove();
+      if (communityList.children.length === 0) {
+        communityEmpty.textContent = "ยังไม่มีข้อความ เป็นคนแรกที่ให้กำลังใจเพื่อน ๆ ได้เลย";
+        communityEmpty.style.display = "block";
+      }
+      showToast("ลบข้อความแล้ว");
+    } catch (error) {
+      showToast("เชื่อมต่อไม่ได้ ลองอีกครั้งนะ");
+    }
+  });
+
+  actions.append(heartBtn, replyBtn, reportBtn, deleteBtn);
   li.append(actions);
   return li;
 }

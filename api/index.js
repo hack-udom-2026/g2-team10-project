@@ -20,9 +20,21 @@ const blockedWords = [
 const minutesAgo = (m) => new Date(Date.now() - m * 60000).toISOString();
 
 const messages = [
-  { id: 3, name: "ดาวดวงน้อย", text: "ใครกำลังเหนื่อยอยู่ ช้าลงได้นะ เราไม่ได้แข่งกับใคร เอาเท่าที่ทำได้ก็เก่งมากแล้ว", time: minutesAgo(24), hearts: 8, reports: 0, hidden: false },
-  { id: 2, name: "ต้นไม้เล็ก ๆ", text: "ขอบคุณทุกคนที่แวะมาให้กำลังใจกัน แค่ได้อ่านก็รู้สึกอุ่นขึ้นแล้ว", time: minutesAgo(120), hearts: 12, reports: 0, hidden: false },
-  { id: 1, name: "น้องแมว", text: "ใครกำลังอ่านข้อความนี้อยู่ ให้กำลังใจนะ เชื่อว่าผ่านวันนี้ไปได้แน่นอน", time: minutesAgo(300), hearts: 21, reports: 0, hidden: false },
+  {
+    id: 3,
+    name: "ดาวดวงน้อย",
+    text: "ใครกำลังเหนื่อยอยู่ ช้าลงได้นะ เราไม่ได้แข่งกับใคร เอาเท่าที่ทำได้ก็เก่งมากแล้ว",
+    time: minutesAgo(24),
+    hearts: 8,
+    heartedBy: [],
+    reports: 0,
+    hidden: false,
+    replies: [
+      { id: 101, name: "เมฆก้อนเล็ก", text: "ขอบคุณนะ อ่านแล้วรู้สึกอุ่นขึ้นเยอะเลย", time: minutesAgo(10) },
+    ],
+  },
+  { id: 2, name: "ต้นไม้เล็ก ๆ", text: "ขอบคุณทุกคนที่แวะมาให้กำลังใจกัน แค่ได้อ่านก็รู้สึกอุ่นขึ้นแล้ว", time: minutesAgo(120), hearts: 12, heartedBy: [], reports: 0, hidden: false, replies: [] },
+  { id: 1, name: "น้องแมว", text: "ใครกำลังอ่านข้อความนี้อยู่ ให้กำลังใจนะ เชื่อว่าผ่านวันนี้ไปได้แน่นอน", time: minutesAgo(300), hearts: 21, heartedBy: [], reports: 0, hidden: false, replies: [] },
 ];
 
 let nextId = 4;
@@ -33,36 +45,53 @@ function findMessage(id) {
   return messages.find((m) => m.id === num) || null;
 }
 
-function publicMessage(m) {
-  const base = { id: m.id, name: m.name, time: m.time, hearts: m.hearts, hidden: m.hidden };
-  if (!m.hidden) base.text = m.text;
+function visitorIp(req) {
+  return req.headers["cf-connecting-ip"] || "local";
+}
+
+function textError(text) {
+  if (text === "") return "กรุณาพิมพ์ข้อความก่อนส่งนะ";
+  if (text.length > 500) return "ข้อความยาวเกิน 500 ตัวอักษร ลองสั้นลงหน่อยนะ";
+  const lower = text.toLowerCase();
+  const bad = blockedWords.find((w) => lower.includes(w));
+  if (bad) return "ข้อความมีคำที่ไม่เหมาะสม ช่วยกันใช้คำให้กำลังใจนะ";
+  if (/\S+@\S+\.\S+/.test(text) || /(\d{3}[-. ]?){2}\d{4,}/.test(text)) {
+    return "เพื่อความปลอดภัย ห้ามใส่ข้อมูลส่วนตัว เช่น เบอร์โทร อีเมล หรือไอดีแชตอื่น ๆ";
+  }
+  return null;
+}
+
+function publicMessage(m, ip) {
+  const base = {
+    id: m.id,
+    name: m.name,
+    time: m.time,
+    hearts: m.hearts,
+    hearted: m.heartedBy.includes(ip),
+    hidden: m.hidden,
+  };
+  if (!m.hidden) {
+    base.text = m.text;
+    base.replies = m.replies;
+  }
   return base;
 }
 
 app.get("/api/messages", (req, res) => {
-  res.json(messages.map(publicMessage));
+  const ip = visitorIp(req);
+  res.json(messages.map((m) => publicMessage(m, ip)));
 });
 
 app.post("/api/messages", (req, res) => {
   const text = typeof req.body?.text === "string" ? req.body.text.trim() : "";
-  if (text === "") {
-    return res.status(400).json({ error: "กรุณาพิมพ์ข้อความก่อนส่งนะ" });
+  const error = textError(text);
+  if (error) {
+    return res.status(400).json({ error });
   }
-  if (text.length > 500) {
-    return res.status(400).json({ error: "ข้อความยาวเกิน 500 ตัวอักษร ลองสั้นลงหน่อยนะ" });
-  }
-  const ip = req.headers["cf-connecting-ip"] || "local";
+  const ip = visitorIp(req);
   const last = lastPostAt.get(ip) || 0;
   if (Date.now() - last < 10000) {
     return res.status(400).json({ error: "พิมพ์ถี่เกินไปนิดนึง พักหายใจลึก ๆ แล้วลองใหม่นะ" });
-  }
-  const lower = text.toLowerCase();
-  const bad = blockedWords.find((w) => lower.includes(w));
-  if (bad) {
-    return res.status(400).json({ error: "ข้อความมีคำที่ไม่เหมาะสม ช่วยกันใช้คำให้กำลังใจนะ" });
-  }
-  if (/\S+@\S+\.\S+/.test(text) || /(\d{3}[-. ]?){2}\d{4,}/.test(text)) {
-    return res.status(400).json({ error: "เพื่อความปลอดภัย ห้ามใส่ข้อมูลส่วนตัว เช่น เบอร์โทร อีเมล หรือไอดีแชตอื่น ๆ" });
   }
   lastPostAt.set(ip, Date.now());
   const message = {
@@ -71,13 +100,45 @@ app.post("/api/messages", (req, res) => {
     text,
     time: new Date().toISOString(),
     hearts: 0,
+    heartedBy: [],
     reports: 0,
     hidden: false,
+    replies: [],
   };
   nextId += 1;
   messages.unshift(message);
   while (messages.length > 100) messages.pop();
-  res.status(201).json(publicMessage(message));
+  res.status(201).json(publicMessage(message, ip));
+});
+
+app.post("/api/messages/:id/reply", (req, res) => {
+  const message = findMessage(req.params.id);
+  if (!message) {
+    return res.status(404).json({ error: "ไม่พบข้อความนี้" });
+  }
+  if (message.hidden) {
+    return res.status(400).json({ error: "ข้อความนี้ถูกซ่อนอยู่ ตอบกลับไม่ได้นะ" });
+  }
+  const text = typeof req.body?.text === "string" ? req.body.text.trim() : "";
+  const error = textError(text);
+  if (error) {
+    return res.status(400).json({ error });
+  }
+  const ip = visitorIp(req);
+  const last = lastPostAt.get(ip) || 0;
+  if (Date.now() - last < 10000) {
+    return res.status(400).json({ error: "พิมพ์ถี่เกินไปนิดนึง พักหายใจลึก ๆ แล้วลองใหม่นะ" });
+  }
+  lastPostAt.set(ip, Date.now());
+  const reply = {
+    id: nextId,
+    name: anonymousNames[Math.floor(Math.random() * anonymousNames.length)],
+    text,
+    time: new Date().toISOString(),
+  };
+  nextId += 1;
+  message.replies.push(reply);
+  res.status(201).json(reply);
 });
 
 app.post("/api/messages/:id/heart", (req, res) => {
@@ -85,8 +146,16 @@ app.post("/api/messages/:id/heart", (req, res) => {
   if (!message) {
     return res.status(404).json({ error: "ไม่พบข้อความนี้" });
   }
-  message.hearts += 1;
-  res.json({ id: message.id, hearts: message.hearts, hidden: message.hidden });
+  const ip = visitorIp(req);
+  const index = message.heartedBy.indexOf(ip);
+  if (index === -1) {
+    message.heartedBy.push(ip);
+    message.hearts += 1;
+  } else {
+    message.heartedBy.splice(index, 1);
+    message.hearts = Math.max(0, message.hearts - 1);
+  }
+  res.json({ id: message.id, hearts: message.hearts, hearted: index === -1, hidden: message.hidden });
 });
 
 app.post("/api/messages/:id/report", (req, res) => {
@@ -99,6 +168,16 @@ app.post("/api/messages/:id/report", (req, res) => {
     message.hidden = true;
   }
   res.json({ id: message.id, hidden: message.hidden });
+});
+
+app.delete("/api/messages/:id", (req, res) => {
+  const num = Number(req.params.id);
+  const index = messages.findIndex((m) => m.id === num);
+  if (index === -1) {
+    return res.status(404).json({ error: "ไม่พบข้อความนี้" });
+  }
+  messages.splice(index, 1);
+  res.status(204).end();
 });
 
 const items = [
