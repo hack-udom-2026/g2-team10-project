@@ -1040,23 +1040,6 @@ musicVolumeInput.addEventListener("input", () => {
   if (musicGainNode) musicGainNode.gain.value = musicVol;
 });
 
-createBreathTrainer({
-  stage: document.getElementById("relax-breath-stage"),
-  circle: document.getElementById("relax-breath-circle"),
-  text: document.getElementById("relax-breath-text"),
-  count: document.getElementById("relax-breath-count"),
-  progress: document.getElementById("relax-breath-progress"),
-  button: document.getElementById("relax-breath-btn"),
-  phases: [
-    { kind: "inhale", label: "สูดเข้า...", duration: 4000 },
-    { kind: "hold", label: "กลั้นไว้...", duration: 7000 },
-    { kind: "exhale", label: "พ่นออกช้า ๆ...", duration: 8000 },
-  ],
-  idleText: "พร้อมเมื่อไหร่ก็เริ่มได้",
-  startLabel: "เริ่มฝึกหายใจ",
-  stopLabel: "หยุดพัก",
-});
-
 const calmMessages = [
   "วางไหล่ลง แล้วค่อย ๆ หายใจออกยาว ๆ หนึ่งครั้ง",
   "ตอนนี้ไม่ต้องแก้อะไรทั้งนั้น แค่ได้พักตรงนี้ก็ถือว่าทำดีแล้ว",
